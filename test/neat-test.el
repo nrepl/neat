@@ -358,6 +358,93 @@ POS is a 1-indexed buffer position."
               :to-have-been-called-with conn "map" "user"
               neat-lookup-timeout))))
 
+(describe "neat-qualified-symbol-bounds"
+  :var (table)
+  (before-each
+    ;; `.' and `:' are punctuation, as in the modes of OCaml and Erlang.
+    (setq table (make-syntax-table))
+    (modify-syntax-entry ?. "." table)
+    (modify-syntax-entry ?: "." table))
+
+  (defun neat-test--qualified-at (text pos)
+    "The qualified name at POS in a buffer holding TEXT, or nil."
+    (with-temp-buffer
+      (set-syntax-table table)
+      (insert text)
+      (goto-char pos)
+      (when-let* ((bounds (neat-qualified-symbol-bounds)))
+        (buffer-substring (car bounds) (cdr bounds)))))
+
+  (it "takes the modules before the name"
+    (expect (neat-test--qualified-at "f List.map" 11) :to-equal "List.map")
+    (expect (neat-test--qualified-at "A.B.c x" 5) :to-equal "A.B.c")
+    (expect (neat-test--qualified-at "lists:reverse" 9) :to-equal "lists:reverse"))
+
+  (it "stops at the name point is on"
+    (expect (neat-test--qualified-at "f List.map" 5) :to-equal "List"))
+
+  (it "takes a name that ends at its separator, for completion"
+    (expect (neat-test--qualified-at "List." 6) :to-equal "List."))
+
+  (it "leaves out a separator with no name before it"
+    (expect (neat-test--qualified-at "(.foo x)" 5) :to-equal "foo")
+    (expect (neat-test--qualified-at ".foo" 3) :to-equal "foo"))
+
+  (it "is a plain symbol without separators"
+    (expect (neat-test--qualified-at "(map f xs)" 3) :to-equal "map"))
+
+  (it "is nil away from a name"
+    (expect (neat-test--qualified-at "a  b" 3) :to-be nil)))
+
+(describe "neat-symbol-bounds-function"
+  :var (conn)
+  (before-each
+    (setq conn (neat-connection--make :host "h" :port 1))
+    (spy-on 'neat-active-connection :and-return-value conn)
+    (spy-on 'neat-connection-live-p :and-return-value t)
+    (spy-on 'neat-op-supported-p :and-return-value t))
+
+  (defmacro neat-test--with-qualified-name (&rest body)
+    "Run BODY at the end of `List.ma', where `.' is punctuation."
+    (declare (indent 0))
+    `(with-temp-buffer
+       (let ((table (make-syntax-table)))
+         (modify-syntax-entry ?. "." table)
+         (set-syntax-table table))
+       (setq-local neat-symbol-bounds-function #'neat-qualified-symbol-bounds)
+       (insert "List.ma")
+       ,@body))
+
+  (it "decides what completion asks for and replaces"
+    (spy-on 'neat-completions-sync
+            :and-return-value '((("candidate" . "List.map"))))
+    (neat-test--with-qualified-name
+      (let ((capf (neat-completion-at-point)))
+        (expect (nth 1 (spy-calls-args-for 'neat-completions-sync 0))
+                :to-equal "List.ma")
+        (expect (seq-take capf 3) :to-equal '(1 8 ("List.map"))))))
+
+  (it "decides what the doc lookup asks for"
+    (spy-on 'neat-lookup-sync :and-return-value '(("name" . "map")))
+    (spy-on 'neat--render-doc)
+    (neat-test--with-qualified-name
+      (neat-show-doc-at-point)
+      (expect (nth 1 (spy-calls-args-for 'neat-lookup-sync 0))
+              :to-equal "List.ma")))
+
+  (it "decides what eldoc and xref look up"
+    (neat-test--with-qualified-name
+      (expect (neat--eldoc-thing-at-point) :to-equal "List.ma")
+      (expect (xref-backend-identifier-at-point 'neat) :to-equal "List.ma")))
+
+  (it "is the symbol at point unless set"
+    (with-temp-buffer
+      (let ((table (make-syntax-table)))
+        (modify-syntax-entry ?. "." table)
+        (set-syntax-table table))
+      (insert "List.ma")
+      (expect (neat--eldoc-thing-at-point) :to-equal "ma"))))
+
 (describe "neat-eldoc-function"
   (it "tells eldoc when there's nothing to show"
     (let ((conn (neat-connection--make :host "h" :port 1))
