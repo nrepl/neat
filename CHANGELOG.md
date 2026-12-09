@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- [#4](https://github.com/nrepl/neat/pull/4): `neat-symbol-bounds-function` decides what completion, eldoc, the doc lookup and `M-.` take as the name at point, and `neat-qualified-symbol-bounds` makes that `List.map` or `lists:reverse` in languages whose qualified names aren't one symbol to Emacs.
+
 ### Changed
 
 - [#2](https://github.com/nrepl/neat/pull/2): Handle the less common parts of the protocol properly:
