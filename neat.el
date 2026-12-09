@@ -463,6 +463,50 @@ which is the just-locked buffer."
       (help-mode))
     (display-buffer buf)))
 
+(defvar neat-symbol-bounds-function #'neat-symbol-bounds
+  "Function returning the bounds of the name at point, or nil.
+Called with no arguments, it returns a cons (START . END).  Completion,
+eldoc, `neat-show-doc-at-point' and \\[xref-find-definitions] send the
+server the text between the two.  The default takes the symbol at
+point, which is the whole name in the Lisps.  Where the major mode's
+syntax table makes the separator of a qualified name punctuation
+\(`List.map' in OCaml, `lists:reverse' in Erlang), set this to
+`neat-qualified-symbol-bounds', buffer-locally in a mode hook, or
+globally to cover the REPL too.")
+
+(defvar neat-qualified-symbol-separators ".:"
+  "Characters `neat-qualified-symbol-bounds' takes as part of a name.")
+
+(defun neat-symbol-bounds ()
+  "Return the bounds of the symbol at point, or nil."
+  (bounds-of-thing-at-point 'symbol))
+
+(defun neat-qualified-symbol-bounds ()
+  "Return the bounds of the name at point with what qualifies it, or nil.
+Like `neat-symbol-bounds', but the name starts at the first of the
+symbols that `neat-qualified-symbol-separators' join up to point: on
+`map' in `List.map' that's all of `List.map', and on `List' only
+`List'."
+  (save-excursion
+    (let ((end (progn (skip-syntax-forward "w_") (point))))
+      (while (progn
+               (skip-syntax-backward "w_")
+               (and (not (bobp))
+                    (string-search (string (char-before))
+                                   neat-qualified-symbol-separators)
+                    ;; a separator with a name before it, not `(.foo'
+                    (> (point) (1+ (point-min)))
+                    (memq (char-syntax (char-before (1- (point)))) '(?w ?_))))
+        (forward-char -1))
+      (unless (= (point) end)
+        (cons (point) end)))))
+
+(defun neat--symbol-at-point ()
+  "Return the name at point as a string, or nil.
+See `neat-symbol-bounds-function'."
+  (when-let* ((bounds (funcall neat-symbol-bounds-function)))
+    (buffer-substring-no-properties (car bounds) (cdr bounds))))
+
 (defun neat-show-doc-at-point ()
   "Pop a `*neat-doc*' help buffer with the docstring for the symbol at point.
 Uses the `lookup' op.  Signals a `user-error' if the server doesn't
@@ -472,7 +516,7 @@ know about the symbol."
   (let* ((conn (neat--require-connection))
          (_ (unless (neat-op-supported-p conn "lookup")
               (user-error "Neat: the server doesn't support lookup")))
-         (sym (or (thing-at-point 'symbol t)
+         (sym (or (neat--symbol-at-point)
                   (user-error "Neat: no symbol at point")))
          (info (neat-lookup-sync conn sym (neat--tooling-ns conn)
                                  neat-lookup-timeout)))
@@ -499,7 +543,7 @@ Asks the server for completions of the symbol at point via the
 `completions' op and returns them as a static candidate list.
 Each candidate carries its server-reported `type' on a text property,
 surfaced via `:annotation-function' in the completion UI."
-  (let ((bounds (bounds-of-thing-at-point 'symbol)))
+  (let ((bounds (funcall neat-symbol-bounds-function)))
     (when bounds
       (let* ((conn (neat-active-connection))
              (start (car bounds))
@@ -526,7 +570,7 @@ whitespace inside a form, e.g. `(str |)') falls back to the head of
 the enclosing list, so eldoc shows the arglist for the call being
 constructed.  Walks outward as far as needed, which gives sensible
 results in nested calls: from `(str (sub |))' you get `sub'."
-  (or (thing-at-point 'symbol t)
+  (or (neat--symbol-at-point)
       (save-excursion
         (ignore-errors
           (backward-up-list)
@@ -743,7 +787,7 @@ the next backend gets a turn."
 
 (cl-defmethod xref-backend-identifier-at-point ((_backend (eql neat)))
   "Return the symbol around point as the xref identifier."
-  (thing-at-point 'symbol t))
+  (neat--symbol-at-point))
 
 (cl-defmethod xref-backend-definitions ((_backend (eql neat)) identifier)
   "Resolve IDENTIFIER to its definition via the `lookup' op."

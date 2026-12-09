@@ -192,6 +192,22 @@ xref stack. Sources behind URLs we can't resolve locally (`jar:...`,
 `http:...`, ...) yield no result; we don't try to extract files from
 jars.
 
+Completion, eldoc, the doc lookup and `M-.` send the server the symbol
+at point. That's the whole name in a Lisp, but in a language whose
+major mode treats the separator of a qualified name as punctuation
+(e.g. `List.map` in OCaml or `lists:reverse` in Erlang) it's only the
+last part of it. You can change that with
+`neat-symbol-bounds-function`:
+
+```emacs-lisp
+(add-hook 'erlang-mode-hook
+          (lambda ()
+            (setq-local neat-symbol-bounds-function
+                        #'neat-qualified-symbol-bounds)))
+```
+
+Set it globally if you want it in the REPL as well.
+
 `neat-set-ns` (`C-c M-n`) sets the buffer-local namespace `neat-ns`,
 which is sent as the `ns` field on every `eval` op from this buffer.
 Set it explicitly per buffer, in a major-mode hook, or via
