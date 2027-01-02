@@ -213,17 +213,35 @@ prompt stays as it is."
           (delete-region neat-repl--prompt-start (process-mark proc))))
       (comint-output-filter proc (neat-repl--prompt)))))
 
-(defun neat-repl--emit-output (text face)
+(defvar-local neat-repl--partial-escapes nil
+  "Alist of unfinished ANSI sequences by the stream they came on.
+See `neat-repl--emit-output'.")
+
+(defun neat-repl--emit-output (text face &optional stream)
   "Insert TEXT in FACE above the prompt waiting for input.
 With no prompt showing (an eval from this buffer is still running)
 TEXT just streams in at the process mark like any other output.
 Either way it goes through `comint-output-filter'.  A chunk that
 doesn't end in a newline gets one, so the prompt stays on its own
-line; the next chunk picks up where that one left off."
-  (let ((proc (get-buffer-process (current-buffer))))
+line; the next chunk picks up where that one left off.
+
+STREAM is `out' or `err' for text the server sent on one of those.
+That newline would end up inside an ANSI sequence cut off by the end
+of the chunk, so above the prompt such a sequence waits for the next
+chunk on the same STREAM."
+  (let* ((proc (get-buffer-process (current-buffer)))
+         (above-prompt (and neat-repl--prompt-start
+                            (marker-position neat-repl--prompt-start))))
+    (when stream
+      (setq text (concat (alist-get stream neat-repl--partial-escapes) text))
+      (let ((start (and above-prompt
+                        (string-match "\e\\(?:\\[[0-?]*[ -/]*\\)?\\'" text))))
+        (setf (alist-get stream neat-repl--partial-escapes)
+              (and start (substring text start)))
+        (setq text (substring text 0 start))))
     (cond
      ((not proc) nil)
-     ((and neat-repl--prompt-start (marker-position neat-repl--prompt-start))
+     (above-prompt
       (neat-repl--insert-above-prompt proc text face))
      (t (comint-output-filter proc (propertize text 'face face))))))
 
@@ -435,9 +453,9 @@ REPL gets a fresh prompt at `done'."
         (setf (neat-connection-ns neat-current-connection) ns)))
     (when proc
       (when out
-        (neat-repl--emit-output out 'neat-repl-output))
+        (neat-repl--emit-output out 'neat-repl-output 'out))
       (when err
-        (neat-repl--emit-output err 'neat-repl-error))
+        (neat-repl--emit-output err 'neat-repl-error 'err))
       (when value
         (neat-repl--emit-output (concat value "\n") 'neat-repl-value))
       (when (car due)
@@ -505,8 +523,8 @@ that already finished."
           (err (neat-bencode-get message "err")))
       (when (or out err)
         (with-current-buffer buf
-          (when out (neat-repl--emit-output out 'neat-repl-output))
-          (when err (neat-repl--emit-output err 'neat-repl-error)))))))
+          (when out (neat-repl--emit-output out 'neat-repl-output 'out))
+          (when err (neat-repl--emit-output err 'neat-repl-error 'err)))))))
 
 ;; Not autoloaded: the handler only exists once this file is loaded,
 ;; and a client used without the REPL has no buffer to show output in.

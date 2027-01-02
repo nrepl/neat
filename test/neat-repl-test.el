@@ -536,6 +536,30 @@ non-nil, in which case it's a source-buffer eval."
                          (overlays-at (+ (point-min) (length "red\n"))))
                 :to-be-truthy))))
 
+  (it "puts a color sequence split across two chunks back together"
+    (neat-repl-test--with-repl conn
+      (let ((ansi-color-for-comint-mode t)
+            (comint-output-filter-functions '(ansi-color-process-output)))
+        (neat-repl--insert-prompt)
+        (neat-repl--handle-unhandled-message conn '(("out" . "A\e[3")))
+        (expect (neat-repl-test--text) :to-equal "A\nneat> ")
+        (neat-repl--handle-unhandled-message
+         conn '(("out" . "1mred\e[0m plain\n")))
+        (expect (neat-repl-test--text) :to-equal "Ared plain\nneat> "))))
+
+  (it "keeps a split color sequence out of anything else"
+    (neat-repl-test--with-repl conn
+      (let ((ansi-color-for-comint-mode t)
+            (comint-output-filter-functions '(ansi-color-process-output)))
+        (neat-repl--insert-prompt)
+        (neat-repl--handle-unhandled-message conn '(("out" . "A\e[3")))
+        (neat-repl--render-response '(("id" . "1") ("err" . "oops\n")))
+        (neat-repl--render-response '(("id" . "1") ("value" . "42")))
+        ;; The rest can also come once the prompt is gone.
+        (setq neat-repl--prompt-start nil)
+        (neat-repl--render-response '(("id" . "2") ("out" . "1mred\e[0m")))
+        (expect (neat-repl-test--text) :to-equal "Aoops\n42\nneat> red"))))
+
   (it "overwrites a line that ended in a carriage return"
     (neat-repl-test--with-repl conn
       (neat-repl--insert-prompt)
