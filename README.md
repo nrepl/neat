@@ -55,9 +55,8 @@ strands:
 ## Installation
 
 `neat` isn't on MELPA yet. In the meantime the snippets below track
-the `main` branch; to pin to a tagged release, swap `:branch "main"`
-for `:rev "v0.1.0"` (with `package-vc-install`) or `:branch "v0.1.0"`
-(with `straight.el`). Latest tag: `v0.1.0`.
+the `main` branch, with variants pinned to a tagged
+release. Latest tag: `v0.1.0`.
 
 Easiest path - `package-vc-install` on Emacs 29+:
 
@@ -68,7 +67,7 @@ Easiest path - `package-vc-install` on Emacs 29+:
 
 ;; pinned to a release
 (package-vc-install
- '(neat :url "https://github.com/nrepl/neat" :rev "v0.1.0"))
+ '(neat :url "https://github.com/nrepl/neat") "v0.1.0")
 ```
 
 On Emacs 30+ with [`use-package`](https://github.com/jwiegley/use-package):
@@ -76,7 +75,7 @@ On Emacs 30+ with [`use-package`](https://github.com/jwiegley/use-package):
 ```elisp
 ;; latest from main
 (use-package neat
-  :vc (:url "https://github.com/nrepl/neat" :branch "main")
+  :vc (:url "https://github.com/nrepl/neat" :rev :newest)
   :commands (neat neat-mode))
 
 ;; pinned to a release
@@ -135,11 +134,11 @@ Start an nREPL server. Anything that speaks the protocol will do; for a
 Clojure server the easy options are:
 
 ```
-bb nrepl-server :port 7888
+bb nrepl-server 7888
 # or
 lein repl :headless :port 7888
 # or
-clj -M:nrepl
+clojure -Sdeps '{:deps {nrepl/nrepl {:mvn/version "1.8.0"}}}' -M -m nrepl.cmdline --port 7888
 ```
 
 Then in Emacs:
@@ -228,9 +227,10 @@ lists in its `describe` reply, and when one of them is missing these
 features stay out of the way - that's by design, a language-agnostic
 client can't assume anything.
 
-Diagnosis: turn on the message log (next-to-last entry below) and
-look at the `ops` in the `describe` reply, or for `unknown-op` in a
-status.
+Diagnosis: turn on the message log (next-to-last entry below),
+reconnect with `M-x neat`, as `describe` is only sent once per
+connection, and look at the `ops` in the reply. Or look for
+`unknown-op` in a status.
 
 ### Evaluation just sits there
 
@@ -240,8 +240,8 @@ Three usual suspects:
   `stdin` prompt and answer it, REPL buffer or not. `C-c C-d` there
   sends end-of-file, and `C-g` interrupts the eval (or sends
   end-of-file, if the server can't interrupt).
-- The connection died. The mode-line shows `[closed]` and a
-  `;; connection closed` line appears in the REPL buffer.
+- The connection died. The REPL's mode line shows `[closed]` and a
+  `;; connection closed` line appears in its buffer.
 - The eval is actually running, just slowly. `C-c C-c` in the REPL
   (or `C-c C-k` in a source buffer) sends an `interrupt` op. Not every
   server has one, and neat tells you when yours doesn't.
@@ -252,7 +252,7 @@ By default neat sends no `ns` on `eval`, so the server uses whatever
 its current namespace is. To pin a source buffer:
 
 - `C-c M-n` (`neat-set-ns`) interactively.
-- `((eval . (setq neat-ns "myapp.core")))` in `.dir-locals.el` for a
+- `((nil . ((neat-ns . "myapp.core"))))` in `.dir-locals.el` for a
   project-wide default.
 - Or swap `neat-buffer-ns-function` for one that derives the ns from
   the buffer (parsing a `(ns ...)` form, reading file metadata, etc.).
