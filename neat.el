@@ -736,7 +736,11 @@ briefly show stale output, an acceptable trade-off for not blocking
 the editor."
   (let ((conn (neat-active-connection))
         (sym (neat--eldoc-thing-at-point))
-        (arg-index (funcall neat-eldoc-arg-index-function)))
+        ;; With point on a name that's what we look up, and a position
+        ;; in the call around it says nothing about its own arguments.
+        (arg-index (unless (neat--symbol-at-point)
+                     (funcall neat-eldoc-arg-index-function)))
+        (formatter neat-eldoc-arglist-formatter))
     (when (and conn sym (neat-connection-live-p conn)
                (neat-op-supported-p conn "lookup")
                (not (gethash conn neat--eldoc-in-flight))
@@ -750,8 +754,7 @@ the editor."
                conn sym ns neat-lookup-timeout
                (lambda (info)
                  (remhash conn neat--eldoc-in-flight)
-                 (let ((str (and info (funcall neat-eldoc-arglist-formatter
-                                               info arg-index))))
+                 (let ((str (and info (funcall formatter info arg-index))))
                    ;; A nil tells eldoc there's nothing to wait for, so
                    ;; other backends' docs can go up.
                    (if str

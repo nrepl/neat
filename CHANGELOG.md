@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - [#6](https://github.com/nrepl/neat/pull/6): `M-.` works for files whose path has spaces or other characters that are encoded in URLs.
 - [#6](https://github.com/nrepl/neat/pull/6): Reconnecting in a REPL buffer that's still around keeps the input history of the previous session.
 - [#6](https://github.com/nrepl/neat/pull/6): The mode line of a REPL whose connection is gone says `[closed]` instead of nothing or the address of another connection.
+- [#6](https://github.com/nrepl/neat/pull/6): Eldoc no longer highlights a parameter of the function at point by the position of that function in the call around it, and it respects a buffer-local `neat-eldoc-arglist-formatter`.
 
 ## [0.1.0] - 2026-05-20
 

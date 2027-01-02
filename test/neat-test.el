@@ -512,6 +512,38 @@ POS is a 1-indexed buffer position."
       (insert "List.ma")
       (expect (neat--eldoc-thing-at-point) :to-equal "ma"))))
 
+(describe "neat-eldoc-function (arguments)"
+  :var (conn respond)
+  (before-each
+    (setq conn (neat-connection--make :host "h" :port 1))
+    (spy-on 'neat-active-connection :and-return-value conn)
+    (spy-on 'neat-connection-live-p :and-return-value t)
+    (spy-on 'neat-lookup-async
+            :and-call-fake (lambda (_c _sym _ns _timeout cb)
+                             (setq respond cb))))
+
+  (it "passes the argument position only for the enclosing call"
+    (dolist (case '(("(filter )" . 0) ("(filter even)" . nil)))
+      (let (index)
+        (with-temp-buffer
+          (setq-local neat-eldoc-arglist-formatter
+                      (lambda (_info i) (setq index i) "x"))
+          (insert (car case))
+          (backward-char)
+          (neat-eldoc-function #'ignore)
+          (setq index 'unset)
+          (funcall respond '(("arglists-str" . "[n]"))))
+        (expect index :to-equal (cdr case)))))
+
+  (it "uses the formatter of the buffer that asked"
+    (let (shown)
+      (with-temp-buffer
+        (setq-local neat-eldoc-arglist-formatter (lambda (&rest _) "local"))
+        (insert "(map ")
+        (neat-eldoc-function (lambda (str &rest _) (setq shown str))))
+      (funcall respond '(("arglists-str" . "[f]")))
+      (expect shown :to-equal "local"))))
+
 (describe "neat-eldoc-function"
   (it "tells eldoc when there's nothing to show"
     (let ((conn (neat-connection--make :host "h" :port 1))
