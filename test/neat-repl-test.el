@@ -578,7 +578,21 @@ non-nil, in which case it's a source-buffer eval."
   (before-each
     (setq conn (neat-connection--make :host "h" :port 1 :session "S-conn")
           need-input '(("id" . "7") ("session" . "S-eval")
-                       ("status" "need-input"))))
+                       ("status" "need-input")))
+    (puthash "7" #'ignore (neat-connection-pending conn)))
+
+  (it "sends nothing when the eval ended while the prompt was open"
+    (dolist (answer (list (lambda () "late") (lambda () (signal 'quit nil))))
+      (puthash "7" #'ignore (neat-connection-pending conn))
+      (spy-on 'read-from-minibuffer
+              :and-call-fake (lambda (&rest _)
+                               (remhash "7" (neat-connection-pending conn))
+                               (funcall answer)))
+      (spy-on 'neat-stdin)
+      (spy-on 'neat-interrupt)
+      (neat-repl--handle-need-input conn need-input)
+      (expect 'neat-stdin :not :to-have-been-called)
+      (expect 'neat-interrupt :not :to-have-been-called)))
 
   (it "reads input from the minibuffer and sends it via the stdin op"
     (spy-on 'read-from-minibuffer :and-return-value "world")

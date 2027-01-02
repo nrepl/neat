@@ -542,21 +542,34 @@ end-of-file (an empty `stdin') instead.
 `C-g' interrupts the eval, or sends end-of-file when the server can't
 interrupt, so the eval doesn't sit waiting forever.  The prompt opens
 even when the minibuffer is already in use, since `need-input' can
-turn up at any moment."
-  (let ((session (neat-bencode-get resp "session"))
-        (neat-repl--stdin-eof nil)
-        (enable-recursive-minibuffers t))
+turn up at any moment.
+
+The eval can end while the prompt is open, say because it got
+interrupted from another buffer.  Nothing is sent then: the server
+would keep the line for the next read."
+  (let* ((session (neat-bencode-get resp "session"))
+         (id (neat-bencode-get resp "id"))
+         (waiting-p (lambda ()
+                      (or (null id)
+                          (gethash id (neat-connection-pending conn)))))
+         (neat-repl--stdin-eof nil)
+         (enable-recursive-minibuffers t))
     (condition-case nil
         (let ((input (read-from-minibuffer
                       (substitute-command-keys
                        (concat "stdin (\\<neat-repl-stdin-map>"
                                "\\[neat-repl-stdin-eof] for EOF): "))
                       nil neat-repl-stdin-map)))
-          (neat-stdin conn (if neat-repl--stdin-eof "" (concat input "\n"))
-                      :session session))
-      (quit (if (neat-op-supported-p conn "interrupt")
-                (neat-repl--interrupt conn session (neat-bencode-get resp "id"))
-              (neat-stdin conn "" :session session))))))
+          (if (funcall waiting-p)
+              (neat-stdin conn
+                          (if neat-repl--stdin-eof "" (concat input "\n"))
+                          :session session)
+            (message "Neat: the eval that wanted input is over")))
+      (quit (cond
+             ((not (funcall waiting-p)) nil)
+             ((neat-op-supported-p conn "interrupt")
+              (neat-repl--interrupt conn session id))
+             (t (neat-stdin conn "" :session session)))))))
 
 (defun neat-repl--interrupt (conn &optional session interrupt-id)
   "Ask CONN's server to interrupt the eval it's running.
