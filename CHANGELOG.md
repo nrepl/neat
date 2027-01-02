@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - [#4](https://github.com/nrepl/neat/pull/4): `neat-symbol-bounds-function` decides what completion, eldoc, the doc lookup and `M-.` take as the name at point, and `neat-qualified-symbol-bounds` makes that `List.map` or `lists:reverse` in languages whose qualified names aren't one symbol to Emacs.
+- The message log has a major mode of its own, `neat-show-message-log` and `neat-clear-message-log`, and is kept in check by `neat-message-log-max-message-length` and `neat-message-log-max-buffer-lines`.
 
 ### Changed
 
@@ -16,9 +17,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Late and id-less output shows up above the REPL prompt, and so do the results of source-buffer evals.
   - Error statuses that come without an `err` (`namespace-not-found`, `unknown-session`, `unknown-op`) are reported, and an `unknown-session` reply offers to clone a new session.
   - The stdin prompt can send end of input with `C-c C-d`.
-  - Completion, eldoc and interrupt check `describe` first, and completion and eldoc back off on servers that answer one request at a time.
+  - Completion, eldoc, `M-.`, the doc lookup and interrupt check `describe` first, and completion and eldoc back off on servers that answer one request at a time.
   - Quitting the REPL closes its session on the server.
   - Requests still pending when a connection drops get a `connection-closed` status instead of `interrupted`, and `neat-bencode-encode` signals on nil.
+  - Malformed bencode from the server closes the connection instead of being skipped.
+  - Completion, eldoc, `M-.` and the doc lookup send the namespace of the buffer or the REPL.
+  - `ex` is only shown when nothing came on `err`, and the prompt doesn't follow a namespace the request named itself.
+  - Packages built on neat get `neat-unhandled-message-functions`, `neat-op-supported-p`, `neat-eval-pending-p`, `neat-tooling-stalled-p`, `neat-response-error`, `neat-lookup-async`, `neat-close-session-sync` and `neat-bencode-dict-p`.
 
 ### Fixed
 
