@@ -261,6 +261,27 @@ non-nil, in which case it's a source-buffer eval."
       (neat-repl-test--render-all '((("id" . "1") ("status" "done"))))
       (expect (neat-repl-test--text) :to-equal "neat> 3\nneat> "))))
 
+(describe "input history"
+  (it "survives a reconnect in the same buffer"
+    (let* ((file (make-temp-file "neat-history-"))
+           (conn (neat-connection--make :host "h" :port 1))
+           (neat-repl-history-file file)
+           (buf (neat-repl-create-buffer conn)))
+      (unwind-protect
+          (with-current-buffer buf
+            (comint-add-to-input-history "(precious 1)")
+            ;; Another REPL saves its own history in the meantime.
+            (with-temp-file file (insert "(other 1)\n"))
+            (neat-repl-create-buffer conn)
+            (expect (ring-elements comint-input-ring)
+                    :to-equal '("(precious 1)" "(other 1)"))
+            (expect (with-temp-buffer (insert-file-contents file)
+                                      (buffer-string))
+                    :to-equal "(other 1)\n"))
+        (with-current-buffer buf (setq neat-current-connection nil))
+        (kill-buffer buf)
+        (delete-file file)))))
+
 (describe "neat-repl--insert-prompt"
   (it "doesn't stack a second prompt on one that's waiting"
     (neat-repl-test--with-repl _conn

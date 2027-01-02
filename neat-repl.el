@@ -165,7 +165,14 @@ the first, which has no REPL buffer from then on."
   (let ((buffer (get-buffer-create (neat-repl-buffer-name conn))))
     (with-current-buffer buffer
       (neat-repl--ensure-pipe-process)
-      (neat-repl-mode)
+      (let ((typed (and (derived-mode-p 'neat-repl-mode)
+                        (ring-elements comint-input-ring))))
+        (neat-repl-mode)
+        ;; The mode starts over from the history file, which another REPL
+        ;; may have saved since, so add to that what's missing from it.
+        (dolist (input (nreverse typed))
+          (unless (ring-member comint-input-ring input)
+            (ring-insert comint-input-ring input))))
       (setq neat-current-connection conn))
     buffer))
 

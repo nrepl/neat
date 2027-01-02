@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - [#6](https://github.com/nrepl/neat/pull/6): What a source-buffer eval prints shows up in the echo area when its connection has no REPL buffer.
 - [#6](https://github.com/nrepl/neat/pull/6): An answer to a stdin prompt whose eval is already over is dropped instead of going to the next read.
 - [#6](https://github.com/nrepl/neat/pull/6): `M-.` works for files whose path has spaces or other characters that are encoded in URLs.
+- [#6](https://github.com/nrepl/neat/pull/6): Reconnecting in a REPL buffer that's still around keeps the input history of the previous session.
 
 ## [0.1.0] - 2026-05-20
 
