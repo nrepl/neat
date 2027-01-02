@@ -333,12 +333,28 @@ namespace is whatever `neat-buffer-ns-function' returns."
                :file file :line line :column column :ns ns
                :callback (neat--eval-callback conn ns))))
 
+(defun neat--last-sexp-bounds ()
+  "Return the bounds of the sexp before point, or nil if there's none."
+  (let ((origin (point)))
+    (save-excursion
+      (ignore-errors
+        (backward-sexp)
+        (let ((beg (point)))
+          ;; With nothing but blanks and comments before point
+          ;; `backward-sexp' still moves, to the start of the buffer.
+          (forward-comment (buffer-size))
+          (when (< (point) origin)
+            (goto-char beg)
+            (forward-sexp)
+            (cons beg (point))))))))
+
 (defun neat-eval-last-sexp ()
-  "Evaluate the sexp before point."
+  "Evaluate the sexp before point.
+With point inside a symbol that's the whole symbol."
   (interactive)
-  (let ((bounds (bounds-of-thing-at-point 'sexp)))
+  (let ((bounds (neat--last-sexp-bounds)))
     (unless bounds
-      (user-error "No sexp at point"))
+      (user-error "Neat: no sexp before point"))
     (neat--eval-string
      (buffer-substring-no-properties (car bounds) (cdr bounds))
      (car bounds))))

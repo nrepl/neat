@@ -194,6 +194,41 @@ POS is a 1-indexed buffer position."
                       (lambda () (neat--eval-string "(+ 1 2)")))))
           (expect (plist-get plist :ns) :to-equal "derived.ns"))))))
 
+(describe "neat-eval-last-sexp"
+  :var (sent)
+  (before-each
+    (setq sent nil)
+    (spy-on 'neat--eval-string
+            :and-call-fake (lambda (code &optional _pos) (setq sent code))))
+
+  (cl-flet ((sent-from (text)
+              (with-temp-buffer
+                (emacs-lisp-mode)
+                (insert text)
+                (goto-char (point-min))
+                (search-forward "|")
+                (delete-char -1)
+                (neat-eval-last-sexp)
+                sent)))
+    (it "takes the sexp before point, not the one after it"
+      (expect (sent-from "(a)|(b)") :to-equal "(a)")
+      (expect (sent-from "(a) |(b)") :to-equal "(a)")
+      (expect (sent-from "(a)\n|(b)") :to-equal "(a)")
+      (expect (sent-from "(f (a) |b)") :to-equal "(a)"))
+
+    (it "skips blanks between the sexp and point"
+      (expect (sent-from "(a) |") :to-equal "(a)")
+      (expect (sent-from "(a)\n\n|") :to-equal "(a)"))
+
+    (it "takes the whole symbol with point inside it"
+      (expect (sent-from "(foo ba|r baz)") :to-equal "bar"))
+
+    (it "signals an error with no sexp before point"
+      (expect (sent-from "|(a)") :to-throw 'user-error)
+      (expect (sent-from "  |(a)") :to-throw 'user-error)
+      (expect (sent-from ";; note\n|(a)") :to-throw 'user-error)
+      (expect (sent-from "(|a)") :to-throw 'user-error))))
+
 (describe "neat--eval-callback without a REPL buffer"
   (it "reports a connection that closed under the request"
     (let ((conn (neat-connection--make :host "nowhere" :port 1)))
