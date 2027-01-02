@@ -220,7 +220,7 @@ non-numeric files are treated as \"not discovered\" and return nil."
 
 When called interactively, the port defaults to whatever is in the
 nearest `.nrepl-port' file (see `neat-discover-port'), so in a project
-that has a running server `M-x neat RET RET' is enough.
+that has a running server `M-x neat RET RET RET' is enough.
 
 The new connection becomes `neat-default-connection', so source buffers
 with `neat-mode' enabled will use it automatically."
@@ -448,7 +448,8 @@ not necessarily resolvable on the server side."
 
 (defcustom neat-lookup-timeout 1.0
   "Seconds to wait for a `lookup' response before giving up.
-Used by `neat-show-doc-at-point' and the xref find-definition backend."
+Used by eldoc, `neat-show-doc-at-point' and the xref find-definition
+backend."
   :type 'number
   :group 'neat)
 
@@ -459,10 +460,10 @@ Any CRLF line endings become plain newlines."
     (string-replace "\r\n" "\n" doc)))
 
 (defun neat--render-doc (info)
-  "Render the `lookup' INFO dict into a `*neat-doc*' help buffer.
+  "Render the `lookup' INFO dict into a `*neat-doc: NAME*' help buffer.
 Builds the buffer manually rather than going through `with-help-window'
 because the latter messages \"Type q to dismiss\" after locking the
-buffer read-only -- and on older Emacs that message can race through
+buffer read-only, and on older Emacs that message can race through
 eldev's message-redirection back into the still-bound `standard-output',
 which is the just-locked buffer."
   (let* ((name (or (neat-bencode-get info "name") ""))
@@ -538,7 +539,7 @@ See `neat-symbol-bounds-function'."
     (buffer-substring-no-properties (car bounds) (cdr bounds))))
 
 (defun neat-show-doc-at-point ()
-  "Pop a `*neat-doc*' help buffer with the docstring for the symbol at point.
+  "Pop a help buffer with the docstring for the symbol at point.
 Uses the `lookup' op.  Signals a `user-error' if the server doesn't
 support `lookup', there's no symbol at point, or the server doesn't
 know about the symbol."
@@ -563,7 +564,7 @@ text property so `neat--completion-annotation' can surface it."
       (if type (propertize s 'neat-completion-type type) s))))
 
 (defun neat--completion-annotation (cand)
-  "Return CAND's annotation -- the `type' stashed by the CAPF backend."
+  "Return CAND's annotation, the `type' stashed by the CAPF backend."
   (when-let* ((type (get-text-property 0 'neat-completion-type cand)))
     (concat " " type)))
 

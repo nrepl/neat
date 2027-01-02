@@ -999,7 +999,7 @@ returned function goes in place of `process-send-string'."
       (let ((out (neat--message-log-format
                   (cons 'big (make-string 500 ?x)))))
         (expect (length out) :to-be-greater-than 20)
-        (expect out :to-match "truncated, [0-9]+ bytes total"))))
+        (expect out :to-match "truncated, [0-9]+ characters total"))))
 
   (it "respects nil (no truncation) for the message length cap"
     (let ((neat-message-log-max-message-length nil))

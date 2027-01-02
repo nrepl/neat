@@ -127,7 +127,7 @@ to refuse sending and message the user instead.")
   ;; passing what the user types to `comint-input-sender', which evals
   ;; it.  Reads from stdin have their own prompt.
   (setq-local comint-password-prompt-regexp regexp-unmatchable)
-  ;; Override the inherited ":run" comint chatter -- our pipe process
+  ;; Override the inherited ":run" comint chatter, as our pipe process
   ;; says nothing about the actual connection state.
   (setq-local mode-line-process
               '(:eval (let ((info (neat--mode-line-info)))
@@ -413,9 +413,9 @@ whether it was typed into the REPL or sent from a source buffer.
 
 SAW-ERR is set once the request has printed anything on `err'.  EX
 holds the last `ex' it reported, held back until `done' and dropped
-if `err' had something to say: Basilisp and jank put the whole
-traceback in both fields, and nREPL's `ex' is only the exception
-class, so `err' is the better of the two whenever there is one."
+if `err' had something to say: servers put the whole traceback in
+both fields or only the exception class in `ex', so `err' is the
+better of the two whenever there is one."
   from-repl ns saw-err ex)
 
 (defun neat-repl--request-update (request resp)
@@ -500,10 +500,10 @@ the REPL and by source-buffer evals with no REPL buffer to go to."
 RESP is the `unknown-session' reply.  When it's about CONN's current
 session that session is dropped from CONN, so later requests stop
 sending it, and the user gets asked whether to clone a new one.
-Declining leaves CONN without a session, which nREPL answers with a
-throwaway session for every request.  Either way the namespace the
-old session was in is forgotten too, by CONN and by its REPL, since
-whatever comes next starts out somewhere else."
+Declining leaves CONN without a session, and requests that name none
+get a throwaway one each.  Either way the namespace the old session
+was in is forgotten too, by CONN and by its REPL, since whatever
+comes next starts out somewhere else."
   (let ((session (neat-bencode-get resp "session"))
         (current (neat-connection-session conn)))
     (when (and current
