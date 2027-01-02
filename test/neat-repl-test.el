@@ -219,6 +219,19 @@ non-nil, in which case it's a source-buffer eval."
        '((("id" . "1") ("ex" . "boom") ("status" "eval-error" "done"))))
       (expect (neat-repl-test--text) :to-equal "boom\nneat> "))))
 
+(describe "output that looks like a password prompt"
+  (it "doesn't make comint ask for a password and eval it"
+    (neat-repl-test--with-repl _conn
+      (spy-on 'read-passwd :and-return-value "hunter2")
+      (spy-on 'neat-repl--input-sender)
+      (let ((comint-output-filter-functions
+             '(comint-watch-for-password-prompt)))
+        (neat-repl--render-response '(("id" . "1") ("out" . "Password: "))))
+      ;; Some Emacs versions ask from a timer.
+      (sleep-for 0.01)
+      (expect 'read-passwd :not :to-have-been-called)
+      (expect 'neat-repl--input-sender :not :to-have-been-called))))
+
 (describe "neat-repl--render-response (source-buffer evals)"
   (it "puts the result above the waiting prompt instead of after it"
     (neat-repl-test--with-repl _conn

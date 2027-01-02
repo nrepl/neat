@@ -122,6 +122,10 @@ to refuse sending and message the user instead.")
   (setq-local comint-input-sender #'neat-repl--input-sender)
   (setq-local comint-use-prompt-regexp nil)
   (setq-local comint-scroll-show-maximum-output t)
+  ;; comint would answer output that looks like a password prompt by
+  ;; passing what the user types to `comint-input-sender', which evals
+  ;; it.  Reads from stdin have their own prompt.
+  (setq-local comint-password-prompt-regexp regexp-unmatchable)
   ;; Override the inherited ":run" comint chatter -- our pipe process
   ;; says nothing about the actual connection state.
   (setq-local mode-line-process
