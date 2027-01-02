@@ -350,6 +350,17 @@ non-nil, in which case it's a source-buffer eval."
       ;; The new prompt doesn't claim the old namespace either.
       (expect (neat-repl-test--text) :to-equal ";; unknown session\nneat> ")))
 
+  (it "takes the old namespace off a waiting prompt"
+    (neat-repl-test--with-repl conn
+      (setf (neat-connection-session conn) "S-old")
+      (setq neat-repl--current-ns "myapp.core")
+      (neat-repl--insert-prompt)
+      (spy-on 'neat-connection-live-p :and-return-value t)
+      (spy-on 'y-or-n-p :and-return-value nil)
+      (neat-repl--offer-new-session
+       conn '(("session" . "S-old") ("status" "done" "unknown-session")))
+      (expect (neat-repl-test--text) :to-equal "neat> ")))
+
   (it "offers a fresh session on unknown-session"
     (neat-repl-test--with-repl conn
       (setf (neat-connection-session conn) "gone")

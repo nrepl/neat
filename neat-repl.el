@@ -510,7 +510,8 @@ whatever comes next starts out somewhere else."
       (when-let* ((buf (neat-repl-buffer-for conn))
                   ((buffer-live-p buf)))
         (with-current-buffer buf
-          (setq neat-repl--current-ns nil)))
+          (setq neat-repl--current-ns nil)
+          (neat-repl--redraw-prompt)))
       ;; C-g here means no, not a quit out of the process filter.
       (when (condition-case nil
                 (let ((enable-recursive-minibuffers t))
