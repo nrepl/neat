@@ -444,6 +444,12 @@ Used by `neat-show-doc-at-point' and the xref find-definition backend."
   :type 'number
   :group 'neat)
 
+(defun neat--info-doc (info)
+  "Return the docstring in the `lookup' INFO dict, or nil.
+Any CRLF line endings become plain newlines."
+  (when-let* ((doc (neat-bencode-get info "doc")))
+    (string-replace "\r\n" "\n" doc)))
+
 (defun neat--render-doc (info)
   "Render the `lookup' INFO dict into a `*neat-doc*' help buffer.
 Builds the buffer manually rather than going through `with-help-window'
@@ -454,7 +460,7 @@ which is the just-locked buffer."
   (let* ((name (or (neat-bencode-get info "name") ""))
          (ns (neat-bencode-get info "ns"))
          (arglists (neat-bencode-get info "arglists-str"))
-         (doc (neat-bencode-get info "doc"))
+         (doc (neat--info-doc info))
          (file (neat-bencode-get info "file"))
          (line (neat-bencode-get info "line"))
          (qualified (if (and ns (not (string-empty-p ns)))
@@ -687,7 +693,7 @@ Formats INFO's `arglists-str' and `doc' for eldoc display, with the
 param at ARG-INDEX highlighted when given."
   (let* ((arglist (neat-bencode-get info "arglists-str"))
          (styled (neat--lispy-highlight-arglist arglist arg-index))
-         (doc (neat-bencode-get info "doc"))
+         (doc (neat--info-doc info))
          (first-doc-line (and doc (car (split-string doc "\n")))))
     (cond
      ((and styled first-doc-line) (format "%s: %s" styled first-doc-line))

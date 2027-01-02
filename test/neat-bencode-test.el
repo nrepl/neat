@@ -79,6 +79,11 @@
     (expect (multibyte-string-p (neat-bencode-encode "héllo"))
             :to-be nil)))
 
+(describe "neat-bencode-decode (line endings)"
+  (it "leaves carriage returns alone"
+    (expect (car (neat-bencode-decode "4:50%\r")) :to-equal "50%\r")
+    (expect (car (neat-bencode-decode "4:a\r\nb")) :to-equal "a\r\nb")))
+
 (describe "neat-bencode-decode"
   (it "decodes integers"
     (expect (neat-bencode-decode "i42e") :to-equal '(42 . 4)))

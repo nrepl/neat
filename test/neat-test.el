@@ -753,6 +753,14 @@ POS is a 1-indexed buffer position."
       (expect (buffer-string) :to-match "u/foo")
       (kill-buffer))))
 
+(describe "neat--info-doc"
+  (it "turns CRLF line endings into newlines"
+    (expect (neat--info-doc '(("doc" . "Adds.\r\nReturns.\r\n")))
+            :to-equal "Adds.\nReturns.\n"))
+
+  (it "returns nil without a docstring"
+    (expect (neat--info-doc '(("name" . "x"))) :to-be nil)))
+
 (describe "neat--candidate-with-type"
   (it "returns the candidate string with type as a text property"
     (let ((s (neat--candidate-with-type

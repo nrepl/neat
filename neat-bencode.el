@@ -167,7 +167,7 @@ Decoded shapes:
                       (throw 'neat-bencode--incomplete nil))
                     (let ((bytes (substring str data-start data-end)))
                       (setq pos data-end)
-                      (emit (decode-coding-string bytes 'utf-8))))))
+                      (emit (decode-coding-string bytes 'utf-8-unix))))))
                ;; list: l...e
                ((eq ch ?l)
                 (cl-incf pos)
