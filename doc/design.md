@@ -12,9 +12,9 @@ just want to use neat, the [README](../README.md) is enough.
 - Useful both as a direct UI (REPL buffer + `neat-mode` minor mode)
   and as a library other Emacs packages can build on.
 - Small. The whole codebase should fit in a single afternoon's
-  reading. Currently ~800 LOC of Elisp across four files.
+  reading: about 2,500 lines of Elisp across four files.
 - Zero external runtime dependencies. Only Emacs builtins (`comint`,
-  `cl-lib`, `subr-x`, `eldoc`).
+  `cl-lib`, `subr-x`, `eldoc`, `xref`).
 - Discover server capabilities at connect time via `describe`. Don't
   hardcode "this op exists / doesn't exist" assumptions.
 
@@ -47,7 +47,8 @@ consume just the parts they need.
 - `neat-repl.el`: comint-derived REPL buffer. Depends on
   `neat-client`.
 - `neat.el`: entry point, customisation group, `neat-mode` minor
-  mode, source-buffer evaluation commands, CAPF and eldoc backends.
+  mode, source-buffer evaluation commands, CAPF, eldoc and xref
+  backends.
   The "everything plugged together" file.
 
 Library consumers (e.g. another Emacs package that wants to talk
@@ -170,11 +171,8 @@ The minimum is Emacs 28.2, which buys us:
 - `eldoc-documentation-functions` (plural, the abnormal hook), so
   the eldoc backend can be async and never block point motion on a
   server roundtrip.
-- `condition-case-unless-debug`, so `toggle-debug-on-error` surfaces
-  callback bugs instead of being swallowed by the safety net.
-- `make-pipe-process` for the REPL placeholder.
 
-Supporting Emacs 27 would mean fallbacks for each of those and worse
+Supporting Emacs 27 would mean fallbacks for both of those and worse
 UX where the modern API does the right thing. Not worth it for a
 young project.
 
