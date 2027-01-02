@@ -771,7 +771,7 @@ POS is a 1-indexed buffer position."
            (info `(("file" . ,tmp) ("line" . 1) ("column" . 0))))
       (unwind-protect
           (let ((loc (neat--xref-location-from-info info)))
-            (expect loc :not :to-be nil))
+            (expect (xref-file-location-column loc) :to-equal 0))
         (delete-file tmp)))))
 
 (describe "neat--connections-entry"
