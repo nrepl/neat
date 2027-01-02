@@ -353,6 +353,22 @@ POS is a 1-indexed buffer position."
       (let ((conn (neat-connection--make :ns "user")))
         (expect (neat--tooling-ns conn) :to-equal "user"))))
 
+  (it "goes by the REPL's ns in a REPL buffer"
+    (let* ((neat-repl-history-file nil)
+           (neat-buffer-ns-function (lambda () "parsed.ns"))
+           (conn (neat-connection--make :host "h" :port 1 :ns "user"))
+           (buf (neat-repl-create-buffer conn)))
+      (unwind-protect
+          (with-current-buffer buf
+            (expect (neat--tooling-ns conn) :to-equal "user")
+            (spy-on 'neat--require-connection :and-return-value conn)
+            (spy-on 'neat-eval)
+            (neat--eval-string "(+ 1 2)")
+            (expect (plist-get (cddr (spy-calls-args-for 'neat-eval 0)) :ns)
+                    :to-be nil)
+            (setq neat-current-connection nil))
+        (kill-buffer buf))))
+
   (it "is nil when neither knows"
     (with-temp-buffer
       (expect (neat--tooling-ns (neat-connection--make)) :to-be nil))))

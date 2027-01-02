@@ -101,6 +101,7 @@ to refuse sending and message the user instead.")
 (declare-function neat--xref-backend "neat" ())
 (declare-function neat--mode-line-info "neat" ())
 (declare-function neat-show-doc-at-point "neat" ())
+(defvar neat-buffer-ns-function)
 
 (defvar neat-repl-mode-map
   (let ((map (make-sparse-keymap)))
@@ -135,6 +136,9 @@ to refuse sending and message the user instead.")
     (setq-local comint-input-ring-file-name neat-repl-history-file)
     (setq-local comint-input-ring-size neat-repl-history-size)
     (ignore-errors (comint-read-input-ring t)))
+  ;; Input is evaluated in the session's namespace, whatever a globally
+  ;; set function makes of the buffer's text.
+  (setq-local neat-buffer-ns-function #'ignore)
   ;; Same backends `neat-mode' uses in source buffers.  They route via
   ;; `neat-active-connection', which sees this buffer's
   ;; `neat-current-connection' first.
