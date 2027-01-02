@@ -21,6 +21,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'url-util)
 (require 'xref)
 (require 'neat-bencode)
 (require 'neat-client)
@@ -774,16 +775,18 @@ the editor."
 (defun neat--lookup-file-path (raw)
   "Turn a `lookup' RAW file field into a usable local path, or nil.
 
-Strips a leading `file:' or `file://' URL prefix.  Anything else with
-a `scheme:' prefix (typically `jar:' for Clojure core, `http:' for
+Strips a leading `file:' or `file://' URL prefix and decodes what
+follows, as in a URL a space is `%20'.  Anything else with a
+`scheme:' prefix (typically `jar:' for Clojure core, `http:' for
 remote sources) is treated as unresolvable and returns nil; we don't
 try to extract files from jars or fetch remote sources here.  URL
 schemes match case-insensitively (per RFC 3986)."
   (let ((case-fold-search t))
     (cond
      ((null raw) nil)
-     ((string-prefix-p "file://" raw t) (substring raw (length "file://")))
-     ((string-prefix-p "file:" raw t)   (substring raw (length "file:")))
+     ((string-match "\\`file:\\(?://\\)?" raw)
+      (decode-coding-string (url-unhex-string (substring raw (match-end 0)))
+                            'utf-8))
      ((string-match-p "\\`[a-z]+:" raw) nil)
      (t raw))))
 

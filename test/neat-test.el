@@ -668,6 +668,12 @@ POS is a 1-indexed buffer position."
     (expect (neat--lookup-file-path "file:/tmp/foo.clj")
             :to-equal "/tmp/foo.clj"))
 
+  (it "decodes percent-encoded characters in URLs, but not in paths"
+    (expect (neat--lookup-file-path "file:/tmp/a%20b/%C3%A9.clj")
+            :to-equal "/tmp/a b/\u00e9.clj")
+    (expect (neat--lookup-file-path "/tmp/a%20b.clj")
+            :to-equal "/tmp/a%20b.clj"))
+
   (it "returns nil for jar URLs"
     (expect (neat--lookup-file-path "jar:file:/p/clj.jar!/clojure/core.clj")
             :to-be nil))
