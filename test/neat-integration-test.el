@@ -27,7 +27,7 @@
 (require 'neat)
 
 (defconst neat-it--command
-  '("clojure" "-Sdeps" "{:deps {nrepl/nrepl {:mvn/version \"1.3.0\"}}}"
+  '("clojure" "-Sdeps" "{:deps {nrepl/nrepl {:mvn/version \"1.8.0\"}}}"
     "-M" "-m" "nrepl.cmdline" "--port" "0")
   "Command that starts the nREPL server the suite talks to.")
 
