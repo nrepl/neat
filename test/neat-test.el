@@ -817,7 +817,24 @@ POS is a 1-indexed buffer position."
            (conn (neat-connection--make :host "h" :port 42 :process proc))
            (neat-default-connection conn))
       (delete-process proc)
-      (expect (neat--mode-line-info) :to-equal "[closed]"))))
+      (expect (neat--mode-line-info) :to-equal "[closed]")))
+
+  (it "keeps to the REPL's own connection in a REPL buffer"
+    (let* ((neat-repl-history-file nil)
+           (proc (make-pipe-process :name "neat-test-ml-other" :noquery t))
+           (other (neat-connection--make :host "other" :port 2 :process proc))
+           (conn (neat-connection--make :host "h" :port 1))
+           (neat-default-connection other)
+           (buf (neat-repl-create-buffer conn)))
+      (unwind-protect
+          (with-current-buffer buf
+            (neat-repl--handle-disconnect conn)
+            (expect (neat--mode-line-info) :to-equal "[closed]")
+            ;; `neat-repl-quit' leaves the buffer with no connection.
+            (setq neat-current-connection nil)
+            (expect (neat--mode-line-info) :to-equal "[closed]"))
+        (kill-buffer buf)
+        (delete-process proc)))))
 
 (provide 'neat-test)
 ;;; neat-test.el ends here

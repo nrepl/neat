@@ -833,12 +833,19 @@ the next backend gets a turn."
   "Short connection summary for the mode line, or nil.
 Returns `[host:port]' for a live connection, `[closed]' for a dead
 one, or nil when no connection is reachable from the current buffer.
+A REPL buffer only ever shows the state of its own connection, not
+that of the default one source buffers fall back to.
 The caller is responsible for any surrounding whitespace."
-  (when-let* ((conn (neat-active-connection)))
-    (if (neat-connection-live-p conn)
-        (format "[%s:%d]" (neat-connection-host conn)
-                (neat-connection-port conn))
-      "[closed]")))
+  (let ((conn (if (derived-mode-p 'neat-repl-mode)
+                  neat-current-connection
+                (neat-active-connection))))
+    (cond
+     (neat-repl--connection-dead "[closed]")
+     ((not conn) nil)
+     ((neat-connection-live-p conn)
+      (format "[%s:%d]" (neat-connection-host conn)
+              (neat-connection-port conn)))
+     (t "[closed]"))))
 
 
 ;;;; Minor mode
