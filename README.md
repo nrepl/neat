@@ -175,7 +175,17 @@ Bindings:
 | `C-u C-c M-n` | `neat-set-ns` (clear namespace) |
 | `C-c C-d C-d` | `neat-show-doc-at-point` |
 | `M-.`     | `xref-find-definitions` |
-| `M-,`     | `xref-go-back`         |
+| `M-,`     | `xref-go-back` (`xref-pop-marker-stack` on Emacs 28) |
+
+And in the REPL buffer, next to the usual `comint` ones:
+
+| Key       | Command                |
+|-----------|------------------------|
+| `RET`     | `neat-repl-return`     |
+| `C-c C-c` | `neat-repl-interrupt`  |
+| `C-c M-o` | `neat-repl-clear-buffer` |
+| `C-c C-q` | `neat-repl-quit`       |
+| `C-c C-d C-d` | `neat-show-doc-at-point` |
 
 `neat-eval-buffer` ships the buffer contents as an `eval` op (each form
 evaluated in turn, every value streamed back). `neat-load-buffer-file`
@@ -209,13 +219,35 @@ last part of it. You can change that with
 Set it globally if you want it in the REPL as well.
 
 `neat-set-ns` (`C-c M-n`) sets the buffer-local namespace `neat-ns`,
-which is sent as the `ns` field on every `eval` op from this buffer
+which is sent as the `ns` field on every `eval`, `completions` and
+`lookup` op from this buffer, but not on `load-file`
 (empty input or a prefix argument clears it; `M-n` at the prompt
 inserts the current value).
 Set it explicitly per buffer, in a major-mode hook, or via
 `.dir-locals.el`. For languages where the namespace is declared in
 the source (Clojure's `(ns foo.bar)`, etc.), swap in a parser via
-`neat-buffer-ns-function` -- the default just returns `neat-ns`.
+`neat-buffer-ns-function`. The default just returns `neat-ns`.
+
+### Multiple connections
+
+Every `M-x neat` opens a new connection, and source buffers use the
+last one you opened. `M-x neat-set-default-connection` switches them
+to another, `M-x neat-disconnect-connection` closes one, and
+`M-x neat-list-connections` lists them all (`RET` makes the one at
+point the default, `d` disconnects it, `g` refreshes the list). A REPL
+buffer always sticks to its own connection.
+
+### Other languages
+
+neat's defaults suit the Lisps. If your language isn't one, these
+variables are the ones to look at:
+
+- `neat-symbol-bounds-function` and `neat-qualified-symbol-separators`:
+  what counts as the name at point.
+- `neat-repl-input-syntax-table`: how the REPL decides that a form is
+  complete.
+- `neat-eldoc-arg-index-function` and `neat-eldoc-arglist-formatter`:
+  which argument point is on, and how eldoc shows the arglist.
 
 ## Troubleshooting
 
@@ -290,7 +322,7 @@ malformed message). The buffer is in `neat-message-log-mode` - `q`
 buries, `c` clears. Windows scrolled to the end auto-follow new
 entries; scroll up and the log stops chasing you.
 
-Two more knobs worth knowing:
+More knobs worth knowing:
 
 - `neat-show-message-log` pops the buffer without toggling.
 - `neat-clear-message-log` wipes it.
@@ -316,8 +348,8 @@ A few Emacs builtins that pair well with neat:
   one-line `message`. See the
   [Emacs Lisp Debugger manual](https://www.gnu.org/software/emacs/manual/html_node/elisp/Debugger.html).
 - `M-x profiler-start`, exercise the slow thing, then
-  `M-x profiler-report`. Helpful when CAPF feels laggy or an eldoc
-  lookup blocks longer than expected. See the
+  `M-x profiler-report`. Helpful when completion or `M-.` feels
+  laggy. See the
   [Profiling manual](https://www.gnu.org/software/emacs/manual/html_node/elisp/Profiling.html).
 
 ## Design
