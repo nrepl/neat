@@ -101,6 +101,7 @@ to refuse sending and message the user instead.")
 (declare-function neat--xref-backend "neat" ())
 (declare-function neat--mode-line-info "neat" ())
 (declare-function neat-show-doc-at-point "neat" ())
+(defvar neat-buffer-ns-function)
 
 (defvar neat-repl-mode-map
   (let ((map (make-sparse-keymap)))
@@ -122,7 +123,11 @@ to refuse sending and message the user instead.")
   (setq-local comint-input-sender #'neat-repl--input-sender)
   (setq-local comint-use-prompt-regexp nil)
   (setq-local comint-scroll-show-maximum-output t)
-  ;; Override the inherited ":run" comint chatter -- our pipe process
+  ;; comint would answer output that looks like a password prompt by
+  ;; passing what the user types to `comint-input-sender', which evals
+  ;; it.  Reads from stdin have their own prompt.
+  (setq-local comint-password-prompt-regexp regexp-unmatchable)
+  ;; Override the inherited ":run" comint chatter, as our pipe process
   ;; says nothing about the actual connection state.
   (setq-local mode-line-process
               '(:eval (let ((info (neat--mode-line-info)))
@@ -131,6 +136,9 @@ to refuse sending and message the user instead.")
     (setq-local comint-input-ring-file-name neat-repl-history-file)
     (setq-local comint-input-ring-size neat-repl-history-size)
     (ignore-errors (comint-read-input-ring t)))
+  ;; Input is evaluated in the session's namespace, whatever a globally
+  ;; set function makes of the buffer's text.
+  (setq-local neat-buffer-ns-function #'ignore)
   ;; Same backends `neat-mode' uses in source buffers.  They route via
   ;; `neat-active-connection', which sees this buffer's
   ;; `neat-current-connection' first.
@@ -149,15 +157,26 @@ to refuse sending and message the user instead.")
           (neat-connection-port conn)))
 
 (defun neat-repl-buffer-for (conn)
-  "Return CONN's REPL buffer if one exists, else nil."
-  (get-buffer (neat-repl-buffer-name conn)))
+  "Return CONN's REPL buffer if one exists, else nil.
+A second connection to the same host and port takes over the buffer of
+the first, which has no REPL buffer from then on."
+  (when-let* ((buf (get-buffer (neat-repl-buffer-name conn)))
+              ((eq conn (buffer-local-value 'neat-current-connection buf))))
+    buf))
 
 (defun neat-repl-create-buffer (conn)
   "Get or create CONN's REPL buffer and put it in `neat-repl-mode'."
   (let ((buffer (get-buffer-create (neat-repl-buffer-name conn))))
     (with-current-buffer buffer
       (neat-repl--ensure-pipe-process)
-      (neat-repl-mode)
+      (let ((typed (and (derived-mode-p 'neat-repl-mode)
+                        (ring-elements comint-input-ring))))
+        (neat-repl-mode)
+        ;; The mode starts over from the history file, which another REPL
+        ;; may have saved since, so add to that what's missing from it.
+        (dolist (input (nreverse typed))
+          (unless (ring-member comint-input-ring input)
+            (ring-insert comint-input-ring input))))
       (setq neat-current-connection conn))
     buffer))
 
@@ -205,17 +224,35 @@ prompt stays as it is."
           (delete-region neat-repl--prompt-start (process-mark proc))))
       (comint-output-filter proc (neat-repl--prompt)))))
 
-(defun neat-repl--emit-output (text face)
+(defvar-local neat-repl--partial-escapes nil
+  "Alist of unfinished ANSI sequences by the stream they came on.
+See `neat-repl--emit-output'.")
+
+(defun neat-repl--emit-output (text face &optional stream)
   "Insert TEXT in FACE above the prompt waiting for input.
 With no prompt showing (an eval from this buffer is still running)
 TEXT just streams in at the process mark like any other output.
 Either way it goes through `comint-output-filter'.  A chunk that
 doesn't end in a newline gets one, so the prompt stays on its own
-line; the next chunk picks up where that one left off."
-  (let ((proc (get-buffer-process (current-buffer))))
+line; the next chunk picks up where that one left off.
+
+STREAM is `out' or `err' for text the server sent on one of those.
+That newline would end up inside an ANSI sequence cut off by the end
+of the chunk, so above the prompt such a sequence waits for the next
+chunk on the same STREAM."
+  (let* ((proc (get-buffer-process (current-buffer)))
+         (above-prompt (and neat-repl--prompt-start
+                            (marker-position neat-repl--prompt-start))))
+    (when stream
+      (setq text (concat (alist-get stream neat-repl--partial-escapes) text))
+      (let ((start (and above-prompt
+                        (string-match "\e\\(?:\\[[0-?]*[ -/]*\\)?\\'" text))))
+        (setf (alist-get stream neat-repl--partial-escapes)
+              (and start (substring text start)))
+        (setq text (substring text 0 start))))
     (cond
      ((not proc) nil)
-     ((and neat-repl--prompt-start (marker-position neat-repl--prompt-start))
+     (above-prompt
       (neat-repl--insert-above-prompt proc text face))
      (t (comint-output-filter proc (propertize text 'face face))))))
 
@@ -376,9 +413,9 @@ whether it was typed into the REPL or sent from a source buffer.
 
 SAW-ERR is set once the request has printed anything on `err'.  EX
 holds the last `ex' it reported, held back until `done' and dropped
-if `err' had something to say: Basilisp and jank put the whole
-traceback in both fields, and nREPL's `ex' is only the exception
-class, so `err' is the better of the two whenever there is one."
+if `err' had something to say: servers put the whole traceback in
+both fields or only the exception class in `ex', so `err' is the
+better of the two whenever there is one."
   from-repl ns saw-err ex)
 
 (defun neat-repl--request-update (request resp)
@@ -427,9 +464,9 @@ REPL gets a fresh prompt at `done'."
         (setf (neat-connection-ns neat-current-connection) ns)))
     (when proc
       (when out
-        (neat-repl--emit-output out 'neat-repl-output))
+        (neat-repl--emit-output out 'neat-repl-output 'out))
       (when err
-        (neat-repl--emit-output err 'neat-repl-error))
+        (neat-repl--emit-output err 'neat-repl-error 'err))
       (when value
         (neat-repl--emit-output (concat value "\n") 'neat-repl-value))
       (when (car due)
@@ -463,10 +500,10 @@ the REPL and by source-buffer evals with no REPL buffer to go to."
 RESP is the `unknown-session' reply.  When it's about CONN's current
 session that session is dropped from CONN, so later requests stop
 sending it, and the user gets asked whether to clone a new one.
-Declining leaves CONN without a session, which nREPL answers with a
-throwaway session for every request.  Either way the namespace the
-old session was in is forgotten too, by CONN and by its REPL, since
-whatever comes next starts out somewhere else."
+Declining leaves CONN without a session, and requests that name none
+get a throwaway one each.  Either way the namespace the old session
+was in is forgotten too, by CONN and by its REPL, since whatever
+comes next starts out somewhere else."
   (let ((session (neat-bencode-get resp "session"))
         (current (neat-connection-session conn)))
     (when (and current
@@ -477,7 +514,8 @@ whatever comes next starts out somewhere else."
       (when-let* ((buf (neat-repl-buffer-for conn))
                   ((buffer-live-p buf)))
         (with-current-buffer buf
-          (setq neat-repl--current-ns nil)))
+          (setq neat-repl--current-ns nil)
+          (neat-repl--redraw-prompt)))
       ;; C-g here means no, not a quit out of the process filter.
       (when (condition-case nil
                 (let ((enable-recursive-minibuffers t))
@@ -497,8 +535,8 @@ that already finished."
           (err (neat-bencode-get message "err")))
       (when (or out err)
         (with-current-buffer buf
-          (when out (neat-repl--emit-output out 'neat-repl-output))
-          (when err (neat-repl--emit-output err 'neat-repl-error)))))))
+          (when out (neat-repl--emit-output out 'neat-repl-output 'out))
+          (when err (neat-repl--emit-output err 'neat-repl-error 'err)))))))
 
 ;; Not autoloaded: the handler only exists once this file is loaded,
 ;; and a client used without the REPL has no buffer to show output in.
@@ -534,21 +572,34 @@ end-of-file (an empty `stdin') instead.
 `C-g' interrupts the eval, or sends end-of-file when the server can't
 interrupt, so the eval doesn't sit waiting forever.  The prompt opens
 even when the minibuffer is already in use, since `need-input' can
-turn up at any moment."
-  (let ((session (neat-bencode-get resp "session"))
-        (neat-repl--stdin-eof nil)
-        (enable-recursive-minibuffers t))
+turn up at any moment.
+
+The eval can end while the prompt is open, say because it got
+interrupted from another buffer.  Nothing is sent then: the server
+would keep the line for the next read."
+  (let* ((session (neat-bencode-get resp "session"))
+         (id (neat-bencode-get resp "id"))
+         (waiting-p (lambda ()
+                      (or (null id)
+                          (gethash id (neat-connection-pending conn)))))
+         (neat-repl--stdin-eof nil)
+         (enable-recursive-minibuffers t))
     (condition-case nil
         (let ((input (read-from-minibuffer
                       (substitute-command-keys
                        (concat "stdin (\\<neat-repl-stdin-map>"
                                "\\[neat-repl-stdin-eof] for EOF): "))
                       nil neat-repl-stdin-map)))
-          (neat-stdin conn (if neat-repl--stdin-eof "" (concat input "\n"))
-                      :session session))
-      (quit (if (neat-op-supported-p conn "interrupt")
-                (neat-repl--interrupt conn session (neat-bencode-get resp "id"))
-              (neat-stdin conn "" :session session))))))
+          (if (funcall waiting-p)
+              (neat-stdin conn
+                          (if neat-repl--stdin-eof "" (concat input "\n"))
+                          :session session)
+            (message "Neat: the eval that wanted input is over")))
+      (quit (cond
+             ((not (funcall waiting-p)) nil)
+             ((neat-op-supported-p conn "interrupt")
+              (neat-repl--interrupt conn session id))
+             (t (neat-stdin conn "" :session session)))))))
 
 (defun neat-repl--interrupt (conn &optional session interrupt-id)
   "Ask CONN's server to interrupt the eval it's running.

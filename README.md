@@ -55,9 +55,8 @@ strands:
 ## Installation
 
 `neat` isn't on MELPA yet. In the meantime the snippets below track
-the `main` branch; to pin to a tagged release, swap `:branch "main"`
-for `:rev "v0.1.0"` (with `package-vc-install`) or `:branch "v0.1.0"`
-(with `straight.el`). Latest tag: `v0.1.0`.
+the `main` branch, with variants pinned to a tagged
+release. Latest tag: `v0.1.0`.
 
 Easiest path - `package-vc-install` on Emacs 29+:
 
@@ -68,7 +67,7 @@ Easiest path - `package-vc-install` on Emacs 29+:
 
 ;; pinned to a release
 (package-vc-install
- '(neat :url "https://github.com/nrepl/neat" :rev "v0.1.0"))
+ '(neat :url "https://github.com/nrepl/neat") "v0.1.0")
 ```
 
 On Emacs 30+ with [`use-package`](https://github.com/jwiegley/use-package):
@@ -76,7 +75,7 @@ On Emacs 30+ with [`use-package`](https://github.com/jwiegley/use-package):
 ```elisp
 ;; latest from main
 (use-package neat
-  :vc (:url "https://github.com/nrepl/neat" :branch "main")
+  :vc (:url "https://github.com/nrepl/neat" :rev :newest)
   :commands (neat neat-mode))
 
 ;; pinned to a release
@@ -135,11 +134,11 @@ Start an nREPL server. Anything that speaks the protocol will do; for a
 Clojure server the easy options are:
 
 ```
-bb nrepl-server :port 7888
+bb nrepl-server 7888
 # or
 lein repl :headless :port 7888
 # or
-clj -M:nrepl
+clojure -Sdeps '{:deps {nrepl/nrepl {:mvn/version "1.8.0"}}}' -M -m nrepl.cmdline --port 7888
 ```
 
 Then in Emacs:
@@ -176,7 +175,17 @@ Bindings:
 | `C-u C-c M-n` | `neat-set-ns` (clear namespace) |
 | `C-c C-d C-d` | `neat-show-doc-at-point` |
 | `M-.`     | `xref-find-definitions` |
-| `M-,`     | `xref-go-back`         |
+| `M-,`     | `xref-go-back` (`xref-pop-marker-stack` on Emacs 28) |
+
+And in the REPL buffer, next to the usual `comint` ones:
+
+| Key       | Command                |
+|-----------|------------------------|
+| `RET`     | `neat-repl-return`     |
+| `C-c C-c` | `neat-repl-interrupt`  |
+| `C-c M-o` | `neat-repl-clear-buffer` |
+| `C-c C-q` | `neat-repl-quit`       |
+| `C-c C-d C-d` | `neat-show-doc-at-point` |
 
 `neat-eval-buffer` ships the buffer contents as an `eval` op (each form
 evaluated in turn, every value streamed back). `neat-load-buffer-file`
@@ -210,13 +219,35 @@ last part of it. You can change that with
 Set it globally if you want it in the REPL as well.
 
 `neat-set-ns` (`C-c M-n`) sets the buffer-local namespace `neat-ns`,
-which is sent as the `ns` field on every `eval` op from this buffer
+which is sent as the `ns` field on every `eval`, `completions` and
+`lookup` op from this buffer, but not on `load-file`
 (empty input or a prefix argument clears it; `M-n` at the prompt
 inserts the current value).
 Set it explicitly per buffer, in a major-mode hook, or via
 `.dir-locals.el`. For languages where the namespace is declared in
 the source (Clojure's `(ns foo.bar)`, etc.), swap in a parser via
-`neat-buffer-ns-function` -- the default just returns `neat-ns`.
+`neat-buffer-ns-function`. The default just returns `neat-ns`.
+
+### Multiple connections
+
+Every `M-x neat` opens a new connection, and source buffers use the
+last one you opened. `M-x neat-set-default-connection` switches them
+to another, `M-x neat-disconnect-connection` closes one, and
+`M-x neat-list-connections` lists them all (`RET` makes the one at
+point the default, `d` disconnects it, `g` refreshes the list). A REPL
+buffer always sticks to its own connection.
+
+### Other languages
+
+neat's defaults suit the Lisps. If your language isn't one, these
+variables are the ones to look at:
+
+- `neat-symbol-bounds-function` and `neat-qualified-symbol-separators`:
+  what counts as the name at point.
+- `neat-repl-input-syntax-table`: how the REPL decides that a form is
+  complete.
+- `neat-eldoc-arg-index-function` and `neat-eldoc-arglist-formatter`:
+  which argument point is on, and how eldoc shows the arglist.
 
 ## Troubleshooting
 
@@ -228,9 +259,10 @@ lists in its `describe` reply, and when one of them is missing these
 features stay out of the way - that's by design, a language-agnostic
 client can't assume anything.
 
-Diagnosis: turn on the message log (next-to-last entry below) and
-look at the `ops` in the `describe` reply, or for `unknown-op` in a
-status.
+Diagnosis: turn on the message log (next-to-last entry below),
+reconnect with `M-x neat`, as `describe` is only sent once per
+connection, and look at the `ops` in the reply. Or look for
+`unknown-op` in a status.
 
 ### Evaluation just sits there
 
@@ -240,8 +272,8 @@ Three usual suspects:
   `stdin` prompt and answer it, REPL buffer or not. `C-c C-d` there
   sends end-of-file, and `C-g` interrupts the eval (or sends
   end-of-file, if the server can't interrupt).
-- The connection died. The mode-line shows `[closed]` and a
-  `;; connection closed` line appears in the REPL buffer.
+- The connection died. The REPL's mode line shows `[closed]` and a
+  `;; connection closed` line appears in its buffer.
 - The eval is actually running, just slowly. `C-c C-c` in the REPL
   (or `C-c C-k` in a source buffer) sends an `interrupt` op. Not every
   server has one, and neat tells you when yours doesn't.
@@ -252,7 +284,7 @@ By default neat sends no `ns` on `eval`, so the server uses whatever
 its current namespace is. To pin a source buffer:
 
 - `C-c M-n` (`neat-set-ns`) interactively.
-- `((eval . (setq neat-ns "myapp.core")))` in `.dir-locals.el` for a
+- `((nil . ((neat-ns . "myapp.core"))))` in `.dir-locals.el` for a
   project-wide default.
 - Or swap `neat-buffer-ns-function` for one that derives the ns from
   the buffer (parsing a `(ns ...)` form, reading file metadata, etc.).
@@ -290,7 +322,7 @@ malformed message). The buffer is in `neat-message-log-mode` - `q`
 buries, `c` clears. Windows scrolled to the end auto-follow new
 entries; scroll up and the log stops chasing you.
 
-Two more knobs worth knowing:
+More knobs worth knowing:
 
 - `neat-show-message-log` pops the buffer without toggling.
 - `neat-clear-message-log` wipes it.
@@ -316,8 +348,8 @@ A few Emacs builtins that pair well with neat:
   one-line `message`. See the
   [Emacs Lisp Debugger manual](https://www.gnu.org/software/emacs/manual/html_node/elisp/Debugger.html).
 - `M-x profiler-start`, exercise the slow thing, then
-  `M-x profiler-report`. Helpful when CAPF feels laggy or an eldoc
-  lookup blocks longer than expected. See the
+  `M-x profiler-report`. Helpful when completion or `M-.` feels
+  laggy. See the
   [Profiling manual](https://www.gnu.org/software/emacs/manual/html_node/elisp/Profiling.html).
 
 ## Design

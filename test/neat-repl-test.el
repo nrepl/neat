@@ -219,6 +219,19 @@ non-nil, in which case it's a source-buffer eval."
        '((("id" . "1") ("ex" . "boom") ("status" "eval-error" "done"))))
       (expect (neat-repl-test--text) :to-equal "boom\nneat> "))))
 
+(describe "output that looks like a password prompt"
+  (it "doesn't make comint ask for a password and eval it"
+    (neat-repl-test--with-repl _conn
+      (spy-on 'read-passwd :and-return-value "hunter2")
+      (spy-on 'neat-repl--input-sender)
+      (let ((comint-output-filter-functions
+             '(comint-watch-for-password-prompt)))
+        (neat-repl--render-response '(("id" . "1") ("out" . "Password: "))))
+      ;; Some Emacs versions ask from a timer.
+      (sleep-for 0.01)
+      (expect 'read-passwd :not :to-have-been-called)
+      (expect 'neat-repl--input-sender :not :to-have-been-called))))
+
 (describe "neat-repl--render-response (source-buffer evals)"
   (it "puts the result above the waiting prompt instead of after it"
     (neat-repl-test--with-repl _conn
@@ -247,6 +260,27 @@ non-nil, in which case it's a source-buffer eval."
       (expect (neat-repl-test--text) :to-equal "neat> 3\n")
       (neat-repl-test--render-all '((("id" . "1") ("status" "done"))))
       (expect (neat-repl-test--text) :to-equal "neat> 3\nneat> "))))
+
+(describe "input history"
+  (it "survives a reconnect in the same buffer"
+    (let* ((file (make-temp-file "neat-history-"))
+           (conn (neat-connection--make :host "h" :port 1))
+           (neat-repl-history-file file)
+           (buf (neat-repl-create-buffer conn)))
+      (unwind-protect
+          (with-current-buffer buf
+            (comint-add-to-input-history "(precious 1)")
+            ;; Another REPL saves its own history in the meantime.
+            (with-temp-file file (insert "(other 1)\n"))
+            (neat-repl-create-buffer conn)
+            (expect (ring-elements comint-input-ring)
+                    :to-equal '("(precious 1)" "(other 1)"))
+            (expect (with-temp-buffer (insert-file-contents file)
+                                      (buffer-string))
+                    :to-equal "(other 1)\n"))
+        (with-current-buffer buf (setq neat-current-connection nil))
+        (kill-buffer buf)
+        (delete-file file)))))
 
 (describe "neat-repl--insert-prompt"
   (it "doesn't stack a second prompt on one that's waiting"
@@ -315,6 +349,17 @@ non-nil, in which case it's a source-buffer eval."
       (expect neat-repl--current-ns :to-be nil)
       ;; The new prompt doesn't claim the old namespace either.
       (expect (neat-repl-test--text) :to-equal ";; unknown session\nneat> ")))
+
+  (it "takes the old namespace off a waiting prompt"
+    (neat-repl-test--with-repl conn
+      (setf (neat-connection-session conn) "S-old")
+      (setq neat-repl--current-ns "myapp.core")
+      (neat-repl--insert-prompt)
+      (spy-on 'neat-connection-live-p :and-return-value t)
+      (spy-on 'y-or-n-p :and-return-value nil)
+      (neat-repl--offer-new-session
+       conn '(("session" . "S-old") ("status" "done" "unknown-session")))
+      (expect (neat-repl-test--text) :to-equal "neat> ")))
 
   (it "offers a fresh session on unknown-session"
     (neat-repl-test--with-repl conn
@@ -523,6 +568,30 @@ non-nil, in which case it's a source-buffer eval."
                          (overlays-at (+ (point-min) (length "red\n"))))
                 :to-be-truthy))))
 
+  (it "puts a color sequence split across two chunks back together"
+    (neat-repl-test--with-repl conn
+      (let ((ansi-color-for-comint-mode t)
+            (comint-output-filter-functions '(ansi-color-process-output)))
+        (neat-repl--insert-prompt)
+        (neat-repl--handle-unhandled-message conn '(("out" . "A\e[3")))
+        (expect (neat-repl-test--text) :to-equal "A\nneat> ")
+        (neat-repl--handle-unhandled-message
+         conn '(("out" . "1mred\e[0m plain\n")))
+        (expect (neat-repl-test--text) :to-equal "Ared plain\nneat> "))))
+
+  (it "keeps a split color sequence out of anything else"
+    (neat-repl-test--with-repl conn
+      (let ((ansi-color-for-comint-mode t)
+            (comint-output-filter-functions '(ansi-color-process-output)))
+        (neat-repl--insert-prompt)
+        (neat-repl--handle-unhandled-message conn '(("out" . "A\e[3")))
+        (neat-repl--render-response '(("id" . "1") ("err" . "oops\n")))
+        (neat-repl--render-response '(("id" . "1") ("value" . "42")))
+        ;; The rest can also come once the prompt is gone.
+        (setq neat-repl--prompt-start nil)
+        (neat-repl--render-response '(("id" . "2") ("out" . "1mred\e[0m")))
+        (expect (neat-repl-test--text) :to-equal "Aoops\n42\nneat> red"))))
+
   (it "overwrites a line that ended in a carriage return"
     (neat-repl-test--with-repl conn
       (neat-repl--insert-prompt)
@@ -565,7 +634,21 @@ non-nil, in which case it's a source-buffer eval."
   (before-each
     (setq conn (neat-connection--make :host "h" :port 1 :session "S-conn")
           need-input '(("id" . "7") ("session" . "S-eval")
-                       ("status" "need-input"))))
+                       ("status" "need-input")))
+    (puthash "7" #'ignore (neat-connection-pending conn)))
+
+  (it "sends nothing when the eval ended while the prompt was open"
+    (dolist (answer (list (lambda () "late") (lambda () (signal 'quit nil))))
+      (puthash "7" #'ignore (neat-connection-pending conn))
+      (spy-on 'read-from-minibuffer
+              :and-call-fake (lambda (&rest _)
+                               (remhash "7" (neat-connection-pending conn))
+                               (funcall answer)))
+      (spy-on 'neat-stdin)
+      (spy-on 'neat-interrupt)
+      (neat-repl--handle-need-input conn need-input)
+      (expect 'neat-stdin :not :to-have-been-called)
+      (expect 'neat-interrupt :not :to-have-been-called)))
 
   (it "reads input from the minibuffer and sends it via the stdin op"
     (spy-on 'read-from-minibuffer :and-return-value "world")
@@ -720,6 +803,7 @@ non-nil, in which case it's a source-buffer eval."
           (with-current-buffer buf
             ;; Pretend we're in neat-repl-mode without booting comint.
             (setq-local neat-repl--connection-dead nil)
+            (setq neat-current-connection conn)
             (neat-repl--handle-disconnect conn)
             (expect neat-repl--connection-dead :to-be-truthy))
         (kill-buffer buf))))
@@ -730,6 +814,7 @@ non-nil, in which case it's a source-buffer eval."
       (unwind-protect
           (with-current-buffer buf
             (setq-local neat-repl--connection-dead nil)
+            (setq neat-current-connection conn)
             (expect (progn (neat-repl--handle-disconnect conn)
                            (neat-repl--handle-disconnect conn)
                            t)
@@ -752,6 +837,17 @@ non-nil, in which case it's a source-buffer eval."
       (neat-repl--handle-disconnect conn)
       (expect (neat-repl-test--text)
               :to-equal ";; connection closed\nneat> ")))
+
+  (it "leaves a buffer that a newer connection took over alone"
+    (neat-repl-test--with-repl old
+      (let ((new (neat-connection--make :host "h" :port 1)))
+        (neat-repl-create-buffer new)
+        (neat-repl--insert-prompt)
+        (neat-repl--handle-disconnect old)
+        (expect neat-repl--connection-dead :to-be nil)
+        (expect (neat-repl-test--text) :to-equal "neat> ")
+        (expect (neat-repl-buffer-for old) :to-be nil)
+        (expect (neat-repl-buffer-for new) :to-be (current-buffer)))))
 
   (it "is a no-op when no REPL buffer exists for the connection"
     (let ((conn (neat-connection--make :host "h" :port 999999)))

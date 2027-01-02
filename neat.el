@@ -21,6 +21,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'url-util)
 (require 'xref)
 (require 'neat-bencode)
 (require 'neat-client)
@@ -219,7 +220,7 @@ non-numeric files are treated as \"not discovered\" and return nil."
 
 When called interactively, the port defaults to whatever is in the
 nearest `.nrepl-port' file (see `neat-discover-port'), so in a project
-that has a running server `M-x neat RET RET' is enough.
+that has a running server `M-x neat RET RET RET' is enough.
 
 The new connection becomes `neat-default-connection', so source buffers
 with `neat-mode' enabled will use it automatically."
@@ -252,6 +253,10 @@ with `neat-mode' enabled will use it automatically."
 The default `neat-buffer-ns-function' just returns this.  Set it
 explicitly via `neat-set-ns', in a major-mode hook, or via
 `.dir-locals.el' for project-wide defaults.")
+;; Autoloaded, as directory-local variables are checked when a file is
+;; opened, which may be before neat is loaded.
+;;;###autoload
+(put 'neat-ns 'safe-local-variable #'stringp)
 
 (defun neat-buffer-ns-default ()
   "Default `neat-buffer-ns-function': return the buffer-local `neat-ns'."
@@ -300,11 +305,14 @@ request named, if any (see `neat-repl--request')."
             (with-current-buffer repl
               (neat-repl--render-response resp request))
           (let ((value (neat-bencode-get resp "value"))
+                (out (neat-bencode-get resp "out"))
                 (err (neat-bencode-get resp "err"))
                 (status (neat-bencode-get resp "status"))
                 (due (neat-repl--request-update request resp)))
             (cond (err (message "neat: %s" (string-trim err)))
                   (value (message "=> %s" value))
+                  ((and out (not (string-blank-p out)))
+                   (message "%s" (string-trim-right out)))
                   ((car due) (message "neat: %s" (string-trim (car due))))
                   ((cdr due) (message "neat: %s" (cdr due)))
                   ((member "connection-closed" status)
@@ -333,12 +341,28 @@ namespace is whatever `neat-buffer-ns-function' returns."
                :file file :line line :column column :ns ns
                :callback (neat--eval-callback conn ns))))
 
+(defun neat--last-sexp-bounds ()
+  "Return the bounds of the sexp before point, or nil if there's none."
+  (let ((origin (point)))
+    (save-excursion
+      (ignore-errors
+        (backward-sexp)
+        (let ((beg (point)))
+          ;; With nothing but blanks and comments before point
+          ;; `backward-sexp' still moves, to the start of the buffer.
+          (forward-comment (buffer-size))
+          (when (< (point) origin)
+            (goto-char beg)
+            (forward-sexp)
+            (cons beg (point))))))))
+
 (defun neat-eval-last-sexp ()
-  "Evaluate the sexp before point."
+  "Evaluate the sexp before point.
+With point inside a symbol that's the whole symbol."
   (interactive)
-  (let ((bounds (bounds-of-thing-at-point 'sexp)))
+  (let ((bounds (neat--last-sexp-bounds)))
     (unless bounds
-      (user-error "No sexp at point"))
+      (user-error "Neat: no sexp before point"))
     (neat--eval-string
      (buffer-substring-no-properties (car bounds) (cdr bounds))
      (car bounds))))
@@ -424,21 +448,28 @@ not necessarily resolvable on the server side."
 
 (defcustom neat-lookup-timeout 1.0
   "Seconds to wait for a `lookup' response before giving up.
-Used by `neat-show-doc-at-point' and the xref find-definition backend."
+Used by eldoc, `neat-show-doc-at-point' and the xref find-definition
+backend."
   :type 'number
   :group 'neat)
 
+(defun neat--info-doc (info)
+  "Return the docstring in the `lookup' INFO dict, or nil.
+Any CRLF line endings become plain newlines."
+  (when-let* ((doc (neat-bencode-get info "doc")))
+    (string-replace "\r\n" "\n" doc)))
+
 (defun neat--render-doc (info)
-  "Render the `lookup' INFO dict into a `*neat-doc*' help buffer.
+  "Render the `lookup' INFO dict into a `*neat-doc: NAME*' help buffer.
 Builds the buffer manually rather than going through `with-help-window'
 because the latter messages \"Type q to dismiss\" after locking the
-buffer read-only -- and on older Emacs that message can race through
+buffer read-only, and on older Emacs that message can race through
 eldev's message-redirection back into the still-bound `standard-output',
 which is the just-locked buffer."
   (let* ((name (or (neat-bencode-get info "name") ""))
          (ns (neat-bencode-get info "ns"))
          (arglists (neat-bencode-get info "arglists-str"))
-         (doc (neat-bencode-get info "doc"))
+         (doc (neat--info-doc info))
          (file (neat-bencode-get info "file"))
          (line (neat-bencode-get info "line"))
          (qualified (if (and ns (not (string-empty-p ns)))
@@ -508,7 +539,7 @@ See `neat-symbol-bounds-function'."
     (buffer-substring-no-properties (car bounds) (cdr bounds))))
 
 (defun neat-show-doc-at-point ()
-  "Pop a `*neat-doc*' help buffer with the docstring for the symbol at point.
+  "Pop a help buffer with the docstring for the symbol at point.
 Uses the `lookup' op.  Signals a `user-error' if the server doesn't
 support `lookup', there's no symbol at point, or the server doesn't
 know about the symbol."
@@ -533,7 +564,7 @@ text property so `neat--completion-annotation' can surface it."
       (if type (propertize s 'neat-completion-type type) s))))
 
 (defun neat--completion-annotation (cand)
-  "Return CAND's annotation -- the `type' stashed by the CAPF backend."
+  "Return CAND's annotation, the `type' stashed by the CAPF backend."
   (when-let* ((type (get-text-property 0 'neat-completion-type cand)))
     (concat " " type)))
 
@@ -575,7 +606,11 @@ results in nested calls: from `(str (sub |))' you get `sub'."
         (ignore-errors
           (backward-up-list)
           (down-list)
-          (thing-at-point 'symbol t)))))
+          ;; To the end of the head, as a qualified name is only the
+          ;; whole name from its last part.
+          (skip-syntax-forward "w_.")
+          (skip-syntax-backward ".")
+          (neat--symbol-at-point)))))
 
 (defun neat--current-arg-index ()
   "Return the 0-indexed arg position at point in the enclosing call.
@@ -671,7 +706,7 @@ Formats INFO's `arglists-str' and `doc' for eldoc display, with the
 param at ARG-INDEX highlighted when given."
   (let* ((arglist (neat-bencode-get info "arglists-str"))
          (styled (neat--lispy-highlight-arglist arglist arg-index))
-         (doc (neat-bencode-get info "doc"))
+         (doc (neat--info-doc info))
          (first-doc-line (and doc (car (split-string doc "\n")))))
     (cond
      ((and styled first-doc-line) (format "%s: %s" styled first-doc-line))
@@ -706,7 +741,11 @@ briefly show stale output, an acceptable trade-off for not blocking
 the editor."
   (let ((conn (neat-active-connection))
         (sym (neat--eldoc-thing-at-point))
-        (arg-index (funcall neat-eldoc-arg-index-function)))
+        ;; With point on a name that's what we look up, and a position
+        ;; in the call around it says nothing about its own arguments.
+        (arg-index (unless (neat--symbol-at-point)
+                     (funcall neat-eldoc-arg-index-function)))
+        (formatter neat-eldoc-arglist-formatter))
     (when (and conn sym (neat-connection-live-p conn)
                (neat-op-supported-p conn "lookup")
                (not (gethash conn neat--eldoc-in-flight))
@@ -720,8 +759,7 @@ the editor."
                conn sym ns neat-lookup-timeout
                (lambda (info)
                  (remhash conn neat--eldoc-in-flight)
-                 (let ((str (and info (funcall neat-eldoc-arglist-formatter
-                                               info arg-index))))
+                 (let ((str (and info (funcall formatter info arg-index))))
                    ;; A nil tells eldoc there's nothing to wait for, so
                    ;; other backends' docs can go up.
                    (if str
@@ -749,16 +787,18 @@ the editor."
 (defun neat--lookup-file-path (raw)
   "Turn a `lookup' RAW file field into a usable local path, or nil.
 
-Strips a leading `file:' or `file://' URL prefix.  Anything else with
-a `scheme:' prefix (typically `jar:' for Clojure core, `http:' for
+Strips a leading `file:' or `file://' URL prefix and decodes what
+follows, as in a URL a space is `%20'.  Anything else with a
+`scheme:' prefix (typically `jar:' for Clojure core, `http:' for
 remote sources) is treated as unresolvable and returns nil; we don't
 try to extract files from jars or fetch remote sources here.  URL
 schemes match case-insensitively (per RFC 3986)."
   (let ((case-fold-search t))
     (cond
      ((null raw) nil)
-     ((string-prefix-p "file://" raw t) (substring raw (length "file://")))
-     ((string-prefix-p "file:" raw t)   (substring raw (length "file:")))
+     ((string-match "\\`file:\\(?://\\)?" raw)
+      (decode-coding-string (url-unhex-string (substring raw (match-end 0)))
+                            'utf-8))
      ((string-match-p "\\`[a-z]+:" raw) nil)
      (t raw))))
 
@@ -805,12 +845,19 @@ the next backend gets a turn."
   "Short connection summary for the mode line, or nil.
 Returns `[host:port]' for a live connection, `[closed]' for a dead
 one, or nil when no connection is reachable from the current buffer.
+A REPL buffer only ever shows the state of its own connection, not
+that of the default one source buffers fall back to.
 The caller is responsible for any surrounding whitespace."
-  (when-let* ((conn (neat-active-connection)))
-    (if (neat-connection-live-p conn)
-        (format "[%s:%d]" (neat-connection-host conn)
-                (neat-connection-port conn))
-      "[closed]")))
+  (let ((conn (if (derived-mode-p 'neat-repl-mode)
+                  neat-current-connection
+                (neat-active-connection))))
+    (cond
+     (neat-repl--connection-dead "[closed]")
+     ((not conn) nil)
+     ((neat-connection-live-p conn)
+      (format "[%s:%d]" (neat-connection-host conn)
+              (neat-connection-port conn)))
+     (t "[closed]"))))
 
 
 ;;;; Minor mode

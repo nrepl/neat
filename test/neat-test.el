@@ -194,6 +194,48 @@ POS is a 1-indexed buffer position."
                       (lambda () (neat--eval-string "(+ 1 2)")))))
           (expect (plist-get plist :ns) :to-equal "derived.ns"))))))
 
+(describe "output of source-buffer evals without a REPL buffer"
+  (it "goes to the echo area"
+    (spy-on 'message)
+    (let ((conn (neat-connection--make :host "h" :port 1)))
+      (funcall (neat--eval-callback conn) '(("id" . "1") ("out" . "hi\n")))
+      (expect 'message :to-have-been-called-with "%s" "hi"))))
+
+(describe "neat-eval-last-sexp"
+  :var (sent)
+  (before-each
+    (setq sent nil)
+    (spy-on 'neat--eval-string
+            :and-call-fake (lambda (code &optional _pos) (setq sent code))))
+
+  (cl-flet ((sent-from (text)
+              (with-temp-buffer
+                (emacs-lisp-mode)
+                (insert text)
+                (goto-char (point-min))
+                (search-forward "|")
+                (delete-char -1)
+                (neat-eval-last-sexp)
+                sent)))
+    (it "takes the sexp before point, not the one after it"
+      (expect (sent-from "(a)|(b)") :to-equal "(a)")
+      (expect (sent-from "(a) |(b)") :to-equal "(a)")
+      (expect (sent-from "(a)\n|(b)") :to-equal "(a)")
+      (expect (sent-from "(f (a) |b)") :to-equal "(a)"))
+
+    (it "skips blanks between the sexp and point"
+      (expect (sent-from "(a) |") :to-equal "(a)")
+      (expect (sent-from "(a)\n\n|") :to-equal "(a)"))
+
+    (it "takes the whole symbol with point inside it"
+      (expect (sent-from "(foo ba|r baz)") :to-equal "bar"))
+
+    (it "signals an error with no sexp before point"
+      (expect (sent-from "|(a)") :to-throw 'user-error)
+      (expect (sent-from "  |(a)") :to-throw 'user-error)
+      (expect (sent-from ";; note\n|(a)") :to-throw 'user-error)
+      (expect (sent-from "(|a)") :to-throw 'user-error))))
+
 (describe "neat--eval-callback without a REPL buffer"
   (it "reports a connection that closed under the request"
     (let ((conn (neat-connection--make :host "nowhere" :port 1)))
@@ -299,6 +341,11 @@ POS is a 1-indexed buffer position."
         (with-current-buffer repl (setq neat-current-connection nil))
         (kill-buffer repl)))))
 
+(describe "neat-ns"
+  (it "is safe as a file-local string, and nothing else"
+    (expect (safe-local-variable-p 'neat-ns "my.ns") :to-be-truthy)
+    (expect (safe-local-variable-p 'neat-ns '(my ns)) :to-be nil)))
+
 (describe "neat--tooling-ns"
   (it "prefers the buffer's ns"
     (with-temp-buffer
@@ -310,6 +357,22 @@ POS is a 1-indexed buffer position."
     (with-temp-buffer
       (let ((conn (neat-connection--make :ns "user")))
         (expect (neat--tooling-ns conn) :to-equal "user"))))
+
+  (it "goes by the REPL's ns in a REPL buffer"
+    (let* ((neat-repl-history-file nil)
+           (neat-buffer-ns-function (lambda () "parsed.ns"))
+           (conn (neat-connection--make :host "h" :port 1 :ns "user"))
+           (buf (neat-repl-create-buffer conn)))
+      (unwind-protect
+          (with-current-buffer buf
+            (expect (neat--tooling-ns conn) :to-equal "user")
+            (spy-on 'neat--require-connection :and-return-value conn)
+            (spy-on 'neat-eval)
+            (neat--eval-string "(+ 1 2)")
+            (expect (plist-get (cddr (spy-calls-args-for 'neat-eval 0)) :ns)
+                    :to-be nil)
+            (setq neat-current-connection nil))
+        (kill-buffer buf))))
 
   (it "is nil when neither knows"
     (with-temp-buffer
@@ -452,6 +515,16 @@ POS is a 1-indexed buffer position."
       (expect (neat--eldoc-thing-at-point) :to-equal "List.ma")
       (expect (xref-backend-identifier-at-point 'neat) :to-equal "List.ma")))
 
+  (it "decides what eldoc takes as the head of the enclosing call"
+    (with-temp-buffer
+      (let ((table (make-syntax-table)))
+        (modify-syntax-entry ?. "." table)
+        (set-syntax-table table))
+      (setq-local neat-symbol-bounds-function #'neat-qualified-symbol-bounds)
+      (insert "(List.map )")
+      (backward-char)
+      (expect (neat--eldoc-thing-at-point) :to-equal "List.map")))
+
   (it "is the symbol at point unless set"
     (with-temp-buffer
       (let ((table (make-syntax-table)))
@@ -459,6 +532,38 @@ POS is a 1-indexed buffer position."
         (set-syntax-table table))
       (insert "List.ma")
       (expect (neat--eldoc-thing-at-point) :to-equal "ma"))))
+
+(describe "neat-eldoc-function (arguments)"
+  :var (conn respond)
+  (before-each
+    (setq conn (neat-connection--make :host "h" :port 1))
+    (spy-on 'neat-active-connection :and-return-value conn)
+    (spy-on 'neat-connection-live-p :and-return-value t)
+    (spy-on 'neat-lookup-async
+            :and-call-fake (lambda (_c _sym _ns _timeout cb)
+                             (setq respond cb))))
+
+  (it "passes the argument position only for the enclosing call"
+    (dolist (case '(("(filter )" . 0) ("(filter even)" . nil)))
+      (let (index)
+        (with-temp-buffer
+          (setq-local neat-eldoc-arglist-formatter
+                      (lambda (_info i) (setq index i) "x"))
+          (insert (car case))
+          (backward-char)
+          (neat-eldoc-function #'ignore)
+          (setq index 'unset)
+          (funcall respond '(("arglists-str" . "[n]"))))
+        (expect index :to-equal (cdr case)))))
+
+  (it "uses the formatter of the buffer that asked"
+    (let (shown)
+      (with-temp-buffer
+        (setq-local neat-eldoc-arglist-formatter (lambda (&rest _) "local"))
+        (insert "(map ")
+        (neat-eldoc-function (lambda (str &rest _) (setq shown str))))
+      (funcall respond '(("arglists-str" . "[f]")))
+      (expect shown :to-equal "local"))))
 
 (describe "neat-eldoc-function"
   (it "tells eldoc when there's nothing to show"
@@ -626,6 +731,12 @@ POS is a 1-indexed buffer position."
     (expect (neat--lookup-file-path "file:/tmp/foo.clj")
             :to-equal "/tmp/foo.clj"))
 
+  (it "decodes percent-encoded characters in URLs, but not in paths"
+    (expect (neat--lookup-file-path "file:/tmp/a%20b/%C3%A9.clj")
+            :to-equal "/tmp/a b/\u00e9.clj")
+    (expect (neat--lookup-file-path "/tmp/a%20b.clj")
+            :to-equal "/tmp/a%20b.clj"))
+
   (it "returns nil for jar URLs"
     (expect (neat--lookup-file-path "jar:file:/p/clj.jar!/clojure/core.clj")
             :to-be nil))
@@ -660,7 +771,7 @@ POS is a 1-indexed buffer position."
            (info `(("file" . ,tmp) ("line" . 1) ("column" . 0))))
       (unwind-protect
           (let ((loc (neat--xref-location-from-info info)))
-            (expect loc :not :to-be nil))
+            (expect (xref-file-location-column loc) :to-equal 0))
         (delete-file tmp)))))
 
 (describe "neat--connections-entry"
@@ -718,6 +829,14 @@ POS is a 1-indexed buffer position."
       (expect (buffer-string) :to-match "u/foo")
       (kill-buffer))))
 
+(describe "neat--info-doc"
+  (it "turns CRLF line endings into newlines"
+    (expect (neat--info-doc '(("doc" . "Adds.\r\nReturns.\r\n")))
+            :to-equal "Adds.\nReturns.\n"))
+
+  (it "returns nil without a docstring"
+    (expect (neat--info-doc '(("name" . "x"))) :to-be nil)))
+
 (describe "neat--candidate-with-type"
   (it "returns the candidate string with type as a text property"
     (let ((s (neat--candidate-with-type
@@ -761,7 +880,24 @@ POS is a 1-indexed buffer position."
            (conn (neat-connection--make :host "h" :port 42 :process proc))
            (neat-default-connection conn))
       (delete-process proc)
-      (expect (neat--mode-line-info) :to-equal "[closed]"))))
+      (expect (neat--mode-line-info) :to-equal "[closed]")))
+
+  (it "keeps to the REPL's own connection in a REPL buffer"
+    (let* ((neat-repl-history-file nil)
+           (proc (make-pipe-process :name "neat-test-ml-other" :noquery t))
+           (other (neat-connection--make :host "other" :port 2 :process proc))
+           (conn (neat-connection--make :host "h" :port 1))
+           (neat-default-connection other)
+           (buf (neat-repl-create-buffer conn)))
+      (unwind-protect
+          (with-current-buffer buf
+            (neat-repl--handle-disconnect conn)
+            (expect (neat--mode-line-info) :to-equal "[closed]")
+            ;; `neat-repl-quit' leaves the buffer with no connection.
+            (setq neat-current-connection nil)
+            (expect (neat--mode-line-info) :to-equal "[closed]"))
+        (kill-buffer buf)
+        (delete-process proc)))))
 
 (provide 'neat-test)
 ;;; neat-test.el ends here

@@ -14,8 +14,8 @@
 
 ;; The neat client.  Manages a TCP connection to an nREPL server,
 ;; correlates requests with responses via a hash table of pending
-;; callbacks keyed by request id, and exposes a small surface for the
-;; most useful ops: `describe', `clone', `eval', `interrupt', `close'.
+;; callbacks keyed by request id, and has a function for each of the
+;; standard ops neat uses.
 ;;
 ;; This module is UI-agnostic.  `neat-repl' builds on top, but other
 ;; packages can use these functions directly to build their own
@@ -59,15 +59,15 @@ way).")
 Each function is called with two arguments, the `neat-connection' and
 the response dict.  That covers messages with no `id', ids that were
 never registered, and anything a server sends for a request after its
-`done' (nREPL and Babashka both keep sending `out' from a `future'
-that outlives the eval that started it).  The REPL buffer uses this
-to show such output above its prompt.")
+`done' (say `out' from a background thread that outlives the eval
+that started it).  The REPL buffer uses this to show such output
+above its prompt.")
 
 (defun neat-active-connection ()
   "Return the active connection for the current buffer, or nil.
 Prefers `neat-current-connection' when set buffer-locally and still
 live, otherwise falls back to `neat-default-connection'.  The
-buffer-local slot is not auto-cleared -- callers that want it
+buffer-local slot is not auto-cleared; callers that want it
 overwritten own that decision."
   (if (and neat-current-connection
            (neat-connection-live-p neat-current-connection))
@@ -153,7 +153,7 @@ with `neat-toggle-message-log'."
 (defcustom neat-message-log-max-message-length 2000
   "Max characters to insert per message in the log buffer.
 Messages longer than this are truncated and tagged with the original
-byte count.  Set to nil to disable truncation (slow on huge values)."
+length.  Set to nil to disable truncation (slow on huge values)."
   :type '(choice integer (const :tag "No limit" nil))
   :group 'neat)
 
@@ -211,7 +211,7 @@ to disable trimming."
     (if (and neat-message-log-max-message-length
              (> (length s) neat-message-log-max-message-length))
         (concat (substring s 0 neat-message-log-max-message-length)
-                (format "... [truncated, %d bytes total]\n"
+                (format "... [truncated, %d characters total]\n"
                         (length s)))
       s)))
 
@@ -420,13 +420,13 @@ See `neat-tooling-stalled-p'."
 
 (defun neat-tooling-stalled-p (conn)
   "Return non-nil if tooling requests on CONN should hold off for now.
-Some servers (Babashka among them) work through one request at a time
-per connection, so anything sent behind a running eval waits for it
-to finish.  There's no telling from `describe', so this goes by what
-happened: a tooling request that timed out while an eval was in
-flight marks CONN, and the mark goes once no evals are left or a
-tooling request does get answered mid-eval.  Servers that answer
-tooling ops while an eval runs, nREPL included, never get marked.
+Some servers work through one request at a time per connection, so
+anything sent behind a running eval waits for it to finish.  There's
+no telling from `describe', so this goes by what happened: a tooling
+request that timed out while an eval was in flight marks CONN, and
+the mark goes once no evals are left or a tooling request does get
+answered mid-eval.  Servers that answer tooling ops while an eval
+runs never get marked.
 
 So the mark can go while the eval keeps running, or when its `done'
 never comes, the answer is nil once every
@@ -456,7 +456,7 @@ eval is in flight; see `neat-tooling-stalled-p'."
 
 Servers send a response with `status: (\"need-input\")' when the
 running code reads from standard input.  The client replies with a
-`stdin' op whose `stdin' field carries the text -- including any
+`stdin' op whose `stdin' field carries the text, including any
 trailing newline the reader is waiting on.
 
 PLIST is a property list of optional fields:

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - [#4](https://github.com/nrepl/neat/pull/4): `neat-symbol-bounds-function` decides what completion, eldoc, the doc lookup and `M-.` take as the name at point, and `neat-qualified-symbol-bounds` makes that `List.map` or `lists:reverse` in languages whose qualified names aren't one symbol to Emacs.
+- The message log has a major mode of its own, `neat-show-message-log` and `neat-clear-message-log`, and is kept in check by `neat-message-log-max-message-length` and `neat-message-log-max-buffer-lines`.
 
 ### Changed
 
@@ -16,13 +17,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Late and id-less output shows up above the REPL prompt, and so do the results of source-buffer evals.
   - Error statuses that come without an `err` (`namespace-not-found`, `unknown-session`, `unknown-op`) are reported, and an `unknown-session` reply offers to clone a new session.
   - The stdin prompt can send end of input with `C-c C-d`.
-  - Completion, eldoc and interrupt check `describe` first, and completion and eldoc back off on servers that answer one request at a time.
+  - Completion, eldoc, `M-.`, the doc lookup and interrupt check `describe` first, and completion and eldoc back off on servers that answer one request at a time.
   - Quitting the REPL closes its session on the server.
   - Requests still pending when a connection drops get a `connection-closed` status instead of `interrupted`, and `neat-bencode-encode` signals on nil.
+  - Malformed bencode from the server closes the connection instead of being skipped.
+  - Completion, eldoc, `M-.` and the doc lookup send the namespace of the buffer or the REPL.
+  - `ex` is only shown when nothing came on `err`, and the prompt doesn't follow a namespace the request named itself.
+  - Packages built on neat get `neat-unhandled-message-functions`, `neat-op-supported-p`, `neat-eval-pending-p`, `neat-tooling-stalled-p`, `neat-response-error`, `neat-lookup-async`, `neat-close-session-sync` and `neat-bencode-dict-p`.
 
 ### Fixed
 
 - [#3](https://github.com/nrepl/neat/pull/3): `neat-set-ns` clears the namespace on empty input, a prefix argument or nil; empty input used to keep the current value.
+- [#6](https://github.com/nrepl/neat/pull/6): Output that looks like a password prompt no longer makes Emacs ask for a password and send it to the server as code.
+- [#6](https://github.com/nrepl/neat/pull/6): `neat-eval-last-sexp` evaluates the sexp before point, where it used to pick the one after point or find none at all.
+- [#6](https://github.com/nrepl/neat/pull/6): Carriage returns in the output survive decoding, so progress bars overwrite their line instead of printing a new one each time.
+- [#6](https://github.com/nrepl/neat/pull/6): Closing an older connection to the same host and port no longer marks the REPL of the newer one as closed.
+- [#6](https://github.com/nrepl/neat/pull/6): What a source-buffer eval prints shows up in the echo area when its connection has no REPL buffer.
+- [#6](https://github.com/nrepl/neat/pull/6): An answer to a stdin prompt whose eval is already over is dropped instead of going to the next read.
+- [#6](https://github.com/nrepl/neat/pull/6): `M-.` works for files whose path has spaces or other characters that are encoded in URLs.
+- [#6](https://github.com/nrepl/neat/pull/6): Reconnecting in a REPL buffer that's still around keeps the input history of the previous session.
+- [#6](https://github.com/nrepl/neat/pull/6): The mode line of a REPL whose connection is gone says `[closed]` instead of nothing or the address of another connection.
+- [#6](https://github.com/nrepl/neat/pull/6): Eldoc no longer highlights a parameter of the function at point by the position of that function in the call around it, and it respects a buffer-local `neat-eldoc-arglist-formatter`.
+- [#6](https://github.com/nrepl/neat/pull/6): Setting `neat-ns` to a string in `.dir-locals.el` doesn't ask for confirmation.
 
 ## [0.1.0] - 2026-05-20
 
