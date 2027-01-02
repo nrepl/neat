@@ -494,6 +494,16 @@ POS is a 1-indexed buffer position."
       (expect (neat--eldoc-thing-at-point) :to-equal "List.ma")
       (expect (xref-backend-identifier-at-point 'neat) :to-equal "List.ma")))
 
+  (it "decides what eldoc takes as the head of the enclosing call"
+    (with-temp-buffer
+      (let ((table (make-syntax-table)))
+        (modify-syntax-entry ?. "." table)
+        (set-syntax-table table))
+      (setq-local neat-symbol-bounds-function #'neat-qualified-symbol-bounds)
+      (insert "(List.map )")
+      (backward-char)
+      (expect (neat--eldoc-thing-at-point) :to-equal "List.map")))
+
   (it "is the symbol at point unless set"
     (with-temp-buffer
       (let ((table (make-syntax-table)))

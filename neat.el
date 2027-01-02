@@ -601,7 +601,11 @@ results in nested calls: from `(str (sub |))' you get `sub'."
         (ignore-errors
           (backward-up-list)
           (down-list)
-          (thing-at-point 'symbol t)))))
+          ;; To the end of the head, as a qualified name is only the
+          ;; whole name from its last part.
+          (skip-syntax-forward "w_.")
+          (skip-syntax-backward ".")
+          (neat--symbol-at-point)))))
 
 (defun neat--current-arg-index ()
   "Return the 0-indexed arg position at point in the enclosing call.
