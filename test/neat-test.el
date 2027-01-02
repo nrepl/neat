@@ -341,6 +341,11 @@ POS is a 1-indexed buffer position."
         (with-current-buffer repl (setq neat-current-connection nil))
         (kill-buffer repl)))))
 
+(describe "neat-ns"
+  (it "is safe as a file-local string, and nothing else"
+    (expect (safe-local-variable-p 'neat-ns "my.ns") :to-be-truthy)
+    (expect (safe-local-variable-p 'neat-ns '(my ns)) :to-be nil)))
+
 (describe "neat--tooling-ns"
   (it "prefers the buffer's ns"
     (with-temp-buffer

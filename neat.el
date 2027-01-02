@@ -253,6 +253,10 @@ with `neat-mode' enabled will use it automatically."
 The default `neat-buffer-ns-function' just returns this.  Set it
 explicitly via `neat-set-ns', in a major-mode hook, or via
 `.dir-locals.el' for project-wide defaults.")
+;; Autoloaded, as directory-local variables are checked when a file is
+;; opened, which may be before neat is loaded.
+;;;###autoload
+(put 'neat-ns 'safe-local-variable #'stringp)
 
 (defun neat-buffer-ns-default ()
   "Default `neat-buffer-ns-function': return the buffer-local `neat-ns'."
