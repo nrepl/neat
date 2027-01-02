@@ -194,6 +194,13 @@ POS is a 1-indexed buffer position."
                       (lambda () (neat--eval-string "(+ 1 2)")))))
           (expect (plist-get plist :ns) :to-equal "derived.ns"))))))
 
+(describe "output of source-buffer evals without a REPL buffer"
+  (it "goes to the echo area"
+    (spy-on 'message)
+    (let ((conn (neat-connection--make :host "h" :port 1)))
+      (funcall (neat--eval-callback conn) '(("id" . "1") ("out" . "hi\n")))
+      (expect 'message :to-have-been-called-with "%s" "hi"))))
+
 (describe "neat-eval-last-sexp"
   :var (sent)
   (before-each

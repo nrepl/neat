@@ -733,6 +733,7 @@ non-nil, in which case it's a source-buffer eval."
           (with-current-buffer buf
             ;; Pretend we're in neat-repl-mode without booting comint.
             (setq-local neat-repl--connection-dead nil)
+            (setq neat-current-connection conn)
             (neat-repl--handle-disconnect conn)
             (expect neat-repl--connection-dead :to-be-truthy))
         (kill-buffer buf))))
@@ -743,6 +744,7 @@ non-nil, in which case it's a source-buffer eval."
       (unwind-protect
           (with-current-buffer buf
             (setq-local neat-repl--connection-dead nil)
+            (setq neat-current-connection conn)
             (expect (progn (neat-repl--handle-disconnect conn)
                            (neat-repl--handle-disconnect conn)
                            t)
@@ -765,6 +767,17 @@ non-nil, in which case it's a source-buffer eval."
       (neat-repl--handle-disconnect conn)
       (expect (neat-repl-test--text)
               :to-equal ";; connection closed\nneat> ")))
+
+  (it "leaves a buffer that a newer connection took over alone"
+    (neat-repl-test--with-repl old
+      (let ((new (neat-connection--make :host "h" :port 1)))
+        (neat-repl-create-buffer new)
+        (neat-repl--insert-prompt)
+        (neat-repl--handle-disconnect old)
+        (expect neat-repl--connection-dead :to-be nil)
+        (expect (neat-repl-test--text) :to-equal "neat> ")
+        (expect (neat-repl-buffer-for old) :to-be nil)
+        (expect (neat-repl-buffer-for new) :to-be (current-buffer)))))
 
   (it "is a no-op when no REPL buffer exists for the connection"
     (let ((conn (neat-connection--make :host "h" :port 999999)))

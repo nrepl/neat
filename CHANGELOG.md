@@ -26,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - [#6](https://github.com/nrepl/neat/pull/6): Output that looks like a password prompt no longer makes Emacs ask for a password and send it to the server as code.
 - [#6](https://github.com/nrepl/neat/pull/6): `neat-eval-last-sexp` evaluates the sexp before point, where it used to pick the one after point or find none at all.
 - [#6](https://github.com/nrepl/neat/pull/6): Carriage returns in the output survive decoding, so progress bars overwrite their line instead of printing a new one each time.
+- [#6](https://github.com/nrepl/neat/pull/6): Closing an older connection to the same host and port no longer marks the REPL of the newer one as closed.
+- [#6](https://github.com/nrepl/neat/pull/6): What a source-buffer eval prints shows up in the echo area when its connection has no REPL buffer.
 
 ## [0.1.0] - 2026-05-20
 

@@ -153,8 +153,12 @@ to refuse sending and message the user instead.")
           (neat-connection-port conn)))
 
 (defun neat-repl-buffer-for (conn)
-  "Return CONN's REPL buffer if one exists, else nil."
-  (get-buffer (neat-repl-buffer-name conn)))
+  "Return CONN's REPL buffer if one exists, else nil.
+A second connection to the same host and port takes over the buffer of
+the first, which has no REPL buffer from then on."
+  (when-let* ((buf (get-buffer (neat-repl-buffer-name conn)))
+              ((eq conn (buffer-local-value 'neat-current-connection buf))))
+    buf))
 
 (defun neat-repl-create-buffer (conn)
   "Get or create CONN's REPL buffer and put it in `neat-repl-mode'."
